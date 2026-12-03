@@ -57,7 +57,7 @@ type Hunk struct {
 	OldLines int    // number of lines from the old file
 	NewStart int    // first line number in the new file
 	NewLines int    // number of lines from the new file
-	Section  string //Section is the text after the second "@@", often the function the hunk is in. It may be empty
+	Section  string // Section is the text after the second "@@", often the function the hunk is in. It may be empty
 	Lines    []Line // Lines in order the diff lists them
 }
 
@@ -91,4 +91,30 @@ func (f FileDiff) Path() string {
 		return f.OldPath
 	}
 	return f.NewPath
+}
+
+// MarshalText makes LineKind encode as its name, so a Line marshals to
+// {"Kind":"added",...} instead of {"Kind":1,...}.
+func (k LineKind) MarshalText() ([]byte, error) {
+	switch k {
+	case LineContext, LineAdded, LineRemoved:
+		return []byte(k.String()), nil
+	default:
+		return nil, fmt.Errorf("diff: cannot marshal unknown LineKind(%d)", int(k))
+	}
+}
+
+// UnmarshalText is the other half, so a golden file can be read back in.
+func (k *LineKind) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case "context":
+		*k = LineContext
+	case "added":
+		*k = LineAdded
+	case "removed":
+		*k = LineRemoved
+	default:
+		return fmt.Errorf("diff: unknown LineKind %q", text)
+	}
+	return nil
 }

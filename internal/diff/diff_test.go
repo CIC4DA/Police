@@ -1,6 +1,9 @@
 package diff
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestLineKindString(t *testing.T) {
 	// A short table can leave out the field names: each row lists its values
@@ -84,5 +87,81 @@ func TestFileDiff(t *testing.T) {
 				t.Errorf("Path() = %q, want %q", got, tt.wantPath)
 			}
 		})
+	}
+}
+func TestLineKindMarshalText(t *testing.T) {
+	tests := []struct {
+		kind LineKind
+		want string
+	}{
+		{LineContext, `"context"`},
+		{LineAdded, `"added"`},
+		{LineRemoved, `"removed"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			got, err := json.Marshal(tt.kind)
+			if err != nil {
+				t.Fatalf("json.Marshal(%v) returned error: %v", tt.kind, err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("json.Marshal(%v) = %s, want %s", tt.kind, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLineKindMarshalTextUnknown(t *testing.T) {
+	if _, err := json.Marshal(LineKind(7)); err == nil {
+		t.Error("json.Marshal(LineKind(7)) = nil error, want an error")
+	}
+}
+
+func TestLineKindRoundTrip(t *testing.T) {
+	want := Line{Kind: LineAdded, Content: "x := 1", NewNum: 42}
+
+	data, err := json.Marshal(want)
+	if err != nil {
+		t.Fatalf("json.Marshal returned error: %v", err)
+	}
+
+	var got Line
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("json.Unmarshal(%s) returned error: %v", data, err)
+	}
+	if got != want { // Line has no slices, so == works here
+		t.Errorf("round trip through %s\n got %+v\nwant %+v", data, got, want)
+	}
+}
+func TestLineKindUnmarshalText(t *testing.T) {
+	tests := []struct {
+		text string
+		want LineKind
+	}{
+		{"context", LineContext},
+		{"added", LineAdded},
+		{"removed", LineRemoved},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.text, func(t *testing.T) {
+			// got is a variable, so Go passes &got to the pointer-receiver
+			// method for you: no need to write (&got).UnmarshalText.
+			var got LineKind
+			if err := got.UnmarshalText([]byte(tt.text)); err != nil {
+				t.Fatalf("UnmarshalText(%q) returned error: %v", tt.text, err)
+			}
+			if got != tt.want {
+				t.Errorf("UnmarshalText(%q) = %v, want %v", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLineKindUnmarshalTextUnknown(t *testing.T) {
+	var k LineKind
+	if err := k.UnmarshalText([]byte("modified")); err == nil {
+		t.Errorf("UnmarshalText(%q) = nil error, want an error", "modified")
 	}
 }
