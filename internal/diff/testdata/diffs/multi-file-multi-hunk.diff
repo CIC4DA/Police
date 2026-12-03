@@ -1,0 +1,28 @@
+diff --git a/a.txt b/a.txt
+index 42e45b3..65548d2 100644
+--- a/a.txt
++++ b/a.txt
+@@ -1,5 +1,5 @@
+ alpha
+-bravo
++bravo-CHANGED
+ charlie
+ delta
+ echo
+@@ -7,6 +7,6 @@ foxtrot
+ golf
+ hotel
+ india
+-juliet
++juliet-CHANGED
+ kilo
+ lima
+diff --git a/b.txt b/b.txt
+index 4cb29ea..f384549 100644
+--- a/b.txt
++++ b/b.txt
+@@ -1,3 +1,4 @@
+ one
+ two
+ three
++four

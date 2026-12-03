@@ -1,0 +1,4 @@
+diff --git a/oldname.txt b/newname.txt
+similarity index 100%
+rename from oldname.txt
+rename to newname.txt

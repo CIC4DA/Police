@@ -1,0 +1,8 @@
+diff --git a/dashes.txt b/dashes.txt
+index dc800df..c8de7be 100644
+--- a/dashes.txt
++++ b/dashes.txt
+@@ -1,3 +1,2 @@
+ keep
+--- note
+ tail

@@ -1,0 +1,4635 @@
+diff --git a/acme/acme.go b/acme/acme.go
+index b53ea28..7d12269 100644
+--- a/acme/acme.go
++++ b/acme/acme.go
+@@ -185,10 +185,11 @@ func (c *Client) Discover(ctx context.Context) (Directory, error) {
+ 		Nonce     string `json:"newNonce"`
+ 		KeyChange string `json:"keyChange"`
+ 		Meta      struct {
+-			Terms        string   `json:"termsOfService"`
+-			Website      string   `json:"website"`
+-			CAA          []string `json:"caaIdentities"`
+-			ExternalAcct bool     `json:"externalAccountRequired"`
++			Terms        string                 `json:"termsOfService"`
++			Website      string                 `json:"website"`
++			CAA          []string               `json:"caaIdentities"`
++			ExternalAcct bool                   `json:"externalAccountRequired"`
++			Profiles     map[ProfileName]string `json:"profiles"`
+ 		}
+ 	}
+ 	if err := json.NewDecoder(res.Body).Decode(&v); err != nil {
+@@ -208,6 +209,7 @@ func (c *Client) Discover(ctx context.Context) (Directory, error) {
+ 		Website:                 v.Meta.Website,
+ 		CAA:                     v.Meta.CAA,
+ 		ExternalAccountRequired: v.Meta.ExternalAcct,
++		Profiles:                v.Meta.Profiles,
+ 	}
+ 	return *c.dir, nil
+ }
+@@ -221,7 +223,7 @@ func (c *Client) directoryURL() string {
+ 
+ // CreateCert was part of the old version of ACME. It is incompatible with RFC 8555.
+ //
+-// Deprecated: this was for the pre-RFC 8555 version of ACME. Callers should use CreateOrderCert.
++// Deprecated: this was for the pre-RFC 8555 version of ACME. Callers should use CreateCertFromOrder.
+ func (c *Client) CreateCert(ctx context.Context, csr []byte, exp time.Duration, bundle bool) (der [][]byte, certURL string, err error) {
+ 	return nil, "", errPreRFC
+ }
+diff --git a/acme/autocert/autocert.go b/acme/autocert/autocert.go
+index bee6de9..1fbbbe8 100644
+--- a/acme/autocert/autocert.go
++++ b/acme/autocert/autocert.go
+@@ -671,7 +671,7 @@ func (m *Manager) authorizedCert(ctx context.Context, key crypto.Signer, ck cert
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+-	chain, _, err := client.CreateOrderCert(ctx, o.FinalizeURL, csr, true)
++	chain, _, err := client.CreateCertFromOrder(ctx, o, csr, true)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+diff --git a/acme/internal/acmeprobe/prober.go b/acme/internal/acmeprobe/prober.go
+index 25dba0c..49eca2f 100644
+--- a/acme/internal/acmeprobe/prober.go
++++ b/acme/internal/acmeprobe/prober.go
+@@ -182,9 +182,9 @@ func (p *prober) runOrder(ctx context.Context, identifiers []acme.AuthzID) {
+ 		log.Fatalf("WaitOrder(%q): %v", o.URI, err)
+ 	}
+ 	csr, certkey := newCSR(identifiers)
+-	der, curl, err := p.client.CreateOrderCert(ctx, o.FinalizeURL, csr, true)
++	der, curl, err := p.client.CreateCertFromOrder(ctx, o, csr, true)
+ 	if err != nil {
+-		log.Fatalf("CreateOrderCert: %v", err)
++		log.Fatalf("CreateCertFromOrder: %v", err)
+ 	}
+ 	log.Printf("cert URL: %s", curl)
+ 	if err := checkCert(der, identifiers); err != nil {
+@@ -247,9 +247,9 @@ func (p *prober) runPreauthz(ctx context.Context, identifiers []acme.AuthzID) {
+ 		log.Fatalf("WaitOrder(%q): %v", o.URI, err)
+ 	}
+ 	csr, certkey := newCSR(identifiers)
+-	der, curl, err := p.client.CreateOrderCert(ctx, o.FinalizeURL, csr, true)
++	der, curl, err := p.client.CreateCertFromOrder(ctx, o, csr, true)
+ 	if err != nil {
+-		log.Fatalf("CreateOrderCert: %v", err)
++		log.Fatalf("CreateCertFromOrder: %v", err)
+ 	}
+ 	log.Printf("cert URL: %s", curl)
+ 	if err := checkCert(der, identifiers); err != nil {
+diff --git a/acme/pebble_test.go b/acme/pebble_test.go
+index 08dbab4..bb359bd 100644
+--- a/acme/pebble_test.go
++++ b/acme/pebble_test.go
+@@ -37,7 +37,7 @@ import (
+ const (
+ 	// pebbleModVersion is the module version used for Pebble and Pebble's
+ 	// challenge test server. It is ignored if `-pebble-local-dir` is provided.
+-	pebbleModVersion = "v2.7.0"
++	pebbleModVersion = "v2.10.1"
+ 	// startingPort is the first port number used for binding interface
+ 	// addresses. Each call to takeNextPort() will increment a port number
+ 	// starting at this value.
+@@ -69,8 +69,9 @@ func TestWithPebble(t *testing.T) {
+ 	}
+ 
+ 	tests := []struct {
+-		name     string
+-		challSrv func(*environment) (challengeServer, string)
++		name      string
++		challSrv  func(*environment) (challengeServer, string)
++		orderOpts []acme.OrderOption
+ 	}{
+ 		{
+ 			name: "TLSALPN01-Issuance",
+@@ -78,14 +79,23 @@ func TestWithPebble(t *testing.T) {
+ 				bindAddr := fmt.Sprintf(":%d", env.config.TLSPort)
+ 				return newChallTLSServer(bindAddr), bindAddr
+ 			},
++			orderOpts: []acme.OrderOption{},
+ 		},
+-
+ 		{
+ 			name: "HTTP01-Issuance",
+ 			challSrv: func(env *environment) (challengeServer, string) {
+ 				bindAddr := fmt.Sprintf(":%d", env.config.HTTPPort)
+ 				return newChallHTTPServer(bindAddr), bindAddr
+ 			},
++			orderOpts: []acme.OrderOption{},
++		},
++		{
++			name: "HTTP01-Issuance with shortlived Profile",
++			challSrv: func(env *environment) (challengeServer, string) {
++				bindAddr := fmt.Sprintf(":%d", env.config.HTTPPort)
++				return newChallHTTPServer(bindAddr), bindAddr
++			},
++			orderOpts: []acme.OrderOption{acme.WithOrderIssuanceProfile(acme.ProfileName("default"))},
+ 		},
+ 	}
+ 
+@@ -102,11 +112,76 @@ func TestWithPebble(t *testing.T) {
+ 			})
+ 
+ 			waitForServer(t, challSrvAddr)
+-			testIssuance(t, &env, challSrv)
++			testIssuance(t, &env, challSrv, tt.orderOpts)
+ 		})
+ 	}
+ }
+ 
++func TestUnsupportedProfileWithPebble(t *testing.T) {
++	// We want to use process groups w/ syscall.Kill, and the acme package
++	// is very platform-agnostic, so skip on non-Linux.
++	if runtime.GOOS != "linux" {
++		t.Skip("skipping pebble tests on non-linux OS")
++	}
++
++	if testing.Short() {
++		t.Skip("skipping pebble tests in short mode")
++	}
++	t.Parallel()
++
++	env := startPebbleEnvironment(t, nil)
++	bindAddr := fmt.Sprintf(":%d", env.config.HTTPPort)
++	challSrv, challSrvAddr := newChallHTTPServer(bindAddr), bindAddr
++	challSrv.Run()
++
++	t.Cleanup(func() {
++		if err := challSrv.Shutdown(); err != nil {
++			t.Logf("error shutting down challenge server: %+v", err)
++		}
++	})
++
++	waitForServer(t, challSrvAddr)
++
++	// Bound the total issuance process by a timeout of 60 seconds.
++	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
++	defer cancel()
++
++	// Create a new ACME account.
++	client := env.client
++	acct, err := client.Register(ctx, &acme.Account{}, acme.AcceptTOS)
++	if err != nil {
++		t.Fatalf("failed to register account: %v", err)
++	}
++	if acct.Status != acme.StatusValid {
++		t.Fatalf("expected new account status to be valid, got %v", acct.Status)
++	}
++	t.Logf("registered account: %s", acct.URI)
++
++	// Create a new order for some example identifiers
++	identifiers := []acme.AuthzID{
++		{
++			Type:  "dns",
++			Value: "example.com",
++		},
++		{
++			Type:  "dns",
++			Value: "www.example.com",
++		},
++		{
++			Type:  "ip",
++			Value: "127.0.0.1",
++		},
++	}
++	order, err := client.AuthorizeOrder(ctx, identifiers, acme.WithOrderIssuanceProfile("does-not-exist"))
++	if err == nil {
++		t.Fatalf("expected authorize order to return an error but got nil: identifiers = %+v; order = %+v", identifiers, order)
++	}
++	const wantErr = "does not advertise a profile with name"
++	if !strings.Contains(err.Error(), wantErr) {
++		t.Fatalf("got error %q, want it to contain %q", err, wantErr)
++	}
++}
++
+ // challengeServer abstracts over the details of running a challenge response
+ // server for some supported acme.Challenge type. Responses are provisioned
+ // during the test issuance process to be presented to the ACME server's
+@@ -306,7 +381,7 @@ func (c *challHTTPServer) Run() {
+ 	}()
+ }
+ 
+-func testIssuance(t *testing.T, env *environment, challSrv challengeServer) {
++func testIssuance(t *testing.T, env *environment, challSrv challengeServer, orderOpts []acme.OrderOption) {
+ 	t.Helper()
+ 
+ 	// Bound the total issuance process by a timeout of 60 seconds.
+@@ -322,7 +397,7 @@ func testIssuance(t *testing.T, env *environment, challSrv challengeServer) {
+ 	if acct.Status != acme.StatusValid {
+ 		t.Fatalf("expected new account status to be valid, got %v", acct.Status)
+ 	}
+-	log.Printf("registered account: %s", acct.URI)
++	t.Logf("registered account: %s", acct.URI)
+ 
+ 	// Create a new order for some example identifiers
+ 	identifiers := []acme.AuthzID{
+@@ -339,7 +414,7 @@ func testIssuance(t *testing.T, env *environment, challSrv challengeServer) {
+ 			Value: "127.0.0.1",
+ 		},
+ 	}
+-	order, err := client.AuthorizeOrder(ctx, identifiers)
++	order, err := client.AuthorizeOrder(ctx, identifiers, orderOpts...)
+ 	if err != nil {
+ 		t.Fatalf("failed to create order for %v: %v", identifiers, err)
+ 	}
+@@ -347,7 +422,7 @@ func testIssuance(t *testing.T, env *environment, challSrv challengeServer) {
+ 		t.Fatalf("expected new order status to be pending, got %v", order.Status)
+ 	}
+ 	orderURL := order.URI
+-	log.Printf("created order: %v", orderURL)
++	t.Logf("created order: %v", orderURL)
+ 
+ 	// For each pending authz provision a supported challenge type's response
+ 	// with the test challenge server, and tell the ACME server to verify it.
+@@ -420,7 +495,7 @@ func testIssuance(t *testing.T, env *environment, challSrv challengeServer) {
+ 	}
+ 
+ 	// Finalize the order by creating a certificate with our CSR.
+-	chain, _, err := client.CreateOrderCert(ctx, order.FinalizeURL, csrDer, true)
++	chain, _, err := client.CreateCertFromOrder(ctx, order, csrDer, true)
+ 	if err != nil {
+ 		t.Fatalf("failed to finalize order %s with finalize URL %s: %v",
+ 			orderURL, order.FinalizeURL, err)
+@@ -455,7 +530,7 @@ func testIssuance(t *testing.T, env *environment, challSrv challengeServer) {
+ 	if err != nil {
+ 		t.Fatalf("failed to verify order %s leaf certificate: %v", orderURL, err)
+ 	}
+-	log.Printf("verified %d path(s) from issued leaf certificate to Pebble root CA", len(paths))
++	t.Logf("verified %d path(s) from issued leaf certificate to Pebble root CA", len(paths))
+ 
+ 	// Also verify that the leaf cert is valid for each of the DNS names
+ 	// and IP addresses from our order's identifiers.
+@@ -619,8 +694,8 @@ func startPebbleEnvironment(t *testing.T, config *environmentConfig) environment
+ 	}
+ 	configFile.Close()
+ 
+-	log.Printf("pebble dir: %s", pebbleDir)
+-	log.Printf("config file: %s", configFile.Name())
++	t.Logf("pebble dir: %s", pebbleDir)
++	t.Logf("config file: %s", configFile.Name())
+ 
+ 	// Spawn the Pebble CA server. It answers ACME requests and performs
+ 	// outbound validations. We configure it to use a mock DNS server that
+@@ -638,7 +713,7 @@ func startPebbleEnvironment(t *testing.T, config *environmentConfig) environment
+ 	// Note: we specify -defaultIPv6 "" so that no AAAA records are served.
+ 	// The LUCI CI runners have issues with IPv6 connectivity on localhost.
+ 	spawnServerProcess(t, binDir, "pebble-challtestsrv",
+-		"-dns01", fmt.Sprintf(":%d", config.dnsPort),
++		"-dnsserver", fmt.Sprintf(":%d", config.dnsPort),
+ 		"-defaultIPv6", "",
+ 		"-management", fmt.Sprintf(":%d", takeNextPort()),
+ 		"-doh", "",
+@@ -649,7 +724,7 @@ func startPebbleEnvironment(t *testing.T, config *environmentConfig) environment
+ 	waitForServer(t, config.pebbleConfig.ListenAddress)
+ 	waitForServer(t, fmt.Sprintf("127.0.0.1:%d", config.dnsPort))
+ 
+-	log.Printf("pebble environment ready")
++	t.Log("pebble environment ready")
+ 
+ 	// Construct a cert pool that contains the CA certificate used by the ACME
+ 	// interface's certificate chain. This is separate from the issuing
+@@ -761,7 +836,7 @@ func prepareBinaries(t *testing.T, pebbleDir string) string {
+ 	binDir := t.TempDir()
+ 
+ 	build := func(cmd string) {
+-		log.Printf("building %s", cmd)
++		t.Logf("building %s", cmd)
+ 		buildCmd := exec.Command(
+ 			"go",
+ 			"build", "-o", filepath.Join(binDir, cmd), "-mod", "mod", "./cmd/"+cmd)
+diff --git a/acme/rfc8555.go b/acme/rfc8555.go
+index 1fb110e..4eeaad5 100644
+--- a/acme/rfc8555.go
++++ b/acme/rfc8555.go
+@@ -14,6 +14,8 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"net/http"
++	"slices"
++	"strings"
+ 	"time"
+ )
+ 
+@@ -197,7 +199,7 @@ func (c *Client) accountKeyRollover(ctx context.Context, newKey crypto.Signer) e
+ // identify those with StatusPending status and fulfill a challenge using Accept.
+ // Once all authorizations are satisfied, the caller will typically want to poll
+ // order status using WaitOrder until it's in StatusReady state.
+-// To finalize the order and obtain a certificate, the caller submits a CSR with CreateOrderCert.
++// To finalize the order and obtain a certificate, the caller submits a CSR with CreateCertFromOrder.
+ func (c *Client) AuthorizeOrder(ctx context.Context, id []AuthzID, opt ...OrderOption) (*Order, error) {
+ 	dir, err := c.Discover(ctx)
+ 	if err != nil {
+@@ -208,6 +210,7 @@ func (c *Client) AuthorizeOrder(ctx context.Context, id []AuthzID, opt ...OrderO
+ 		Identifiers []wireAuthzID `json:"identifiers"`
+ 		NotBefore   string        `json:"notBefore,omitempty"`
+ 		NotAfter    string        `json:"notAfter,omitempty"`
++		Profile     string        `json:"profile,omitempty"`
+ 	}{}
+ 	for _, v := range id {
+ 		req.Identifiers = append(req.Identifiers, wireAuthzID{
+@@ -221,6 +224,19 @@ func (c *Client) AuthorizeOrder(ctx context.Context, id []AuthzID, opt ...OrderO
+ 			req.NotBefore = time.Time(o).Format(time.RFC3339)
+ 		case orderNotAfterOpt:
+ 			req.NotAfter = time.Time(o).Format(time.RFC3339)
++		case orderProfileOpt:
++			if len(dir.Profiles) == 0 {
++				return nil, errCADoesNotSupportProfiles
++			}
++			profileName := o.profileName()
++			if _, ok := dir.Profiles[profileName]; !ok {
++				return nil, fmt.Errorf(
++					"%w %s (supported profiles: %s)",
++					errProfileNotInSetOfSupportedProfiles,
++					profileName,
++					strings.Join(profileNames(dir.Profiles), ", "))
++			}
++			req.Profile = string(profileName)
+ 		default:
+ 			// Package's fault if we let this happen.
+ 			panic(fmt.Sprintf("unsupported order option type %T", o))
+@@ -235,6 +251,15 @@ func (c *Client) AuthorizeOrder(ctx context.Context, id []AuthzID, opt ...OrderO
+ 	return responseOrder(res)
+ }
+ 
++func profileNames(profiles map[ProfileName]string) []string {
++	names := make([]string, 0, len(profiles))
++	for name := range profiles {
++		names = append(names, string(name))
++	}
++	slices.Sort(names)
++	return names
++}
++
+ // GetOrder retrieves an order identified by the given URL.
+ // For orders created with AuthorizeOrder, the url value is Order.URI.
+ //
+@@ -250,7 +275,11 @@ func (c *Client) GetOrder(ctx context.Context, url string) (*Order, error) {
+ 		return nil, err
+ 	}
+ 	defer res.Body.Close()
+-	return responseOrder(res)
++	o, err := responseOrder(res)
++	if err == nil && o.URI == "" {
++		o.URI = url
++	}
++	return o, err
+ }
+ 
+ // WaitOrder polls an order from the given URL until it is in one of the final states,
+@@ -271,6 +300,9 @@ func (c *Client) WaitOrder(ctx context.Context, url string) (*Order, error) {
+ 		}
+ 		o, err := responseOrder(res)
+ 		res.Body.Close()
++		if err == nil && o.URI == "" {
++			o.URI = url
++		}
+ 		switch {
+ 		case err != nil:
+ 			// Skip and retry.
+@@ -308,6 +340,7 @@ func responseOrder(res *http.Response) (*Order, error) {
+ 		Authorizations []string
+ 		Finalize       string
+ 		Certificate    string
++		Profile        string
+ 	}
+ 	if err := json.NewDecoder(res.Body).Decode(&v); err != nil {
+ 		return nil, fmt.Errorf("acme: error reading order: %v", err)
+@@ -321,6 +354,7 @@ func responseOrder(res *http.Response) (*Order, error) {
+ 		AuthzURLs:   v.Authorizations,
+ 		FinalizeURL: v.Finalize,
+ 		CertURL:     v.Certificate,
++		Profile:     ProfileName(v.Profile),
+ 	}
+ 	for _, id := range v.Identifiers {
+ 		o.Identifiers = append(o.Identifiers, AuthzID{Type: id.Type, Value: id.Value})
+@@ -338,11 +372,43 @@ func responseOrder(res *http.Response) (*Order, error) {
+ // certificate chain. Otherwise, only a leaf certificate is returned.
+ // The returned URL can be used to re-fetch the certificate using FetchCert.
+ //
+-// This method is only supported by CAs implementing RFC 8555. See CreateCert for pre-RFC CAs.
++// This method is only supported by CAs implementing RFC 8555 that return a
++// Location header for order finalization responses. Most users should prefer
++// CreateCertFromOrder, an alternative that has better interoperation with RFC 8555
++// compliant CAs. See CreateCert for pre-RFC CAs.
+ //
+ // CreateOrderCert returns an error if the CA's response is unreasonably large.
+ // Callers are encouraged to parse the returned value to ensure the certificate is valid and has the expected features.
+ func (c *Client) CreateOrderCert(ctx context.Context, url string, csr []byte, bundle bool) (der [][]byte, certURL string, err error) {
++	return c.createOrderCert(ctx, url, "", csr, bundle)
++}
++
++// CreateCertFromOrder submits the CSR (Certificate Signing Request) to a CA for
++// the specified Order created with AuthorizeOrder.
++//
++// If the bundle argument is true, the returned value also contain the CA (issuer)
++// certificate chain. Otherwise, only a leaf certificate is returned.
++// The returned URL can be used to re-fetch the certificate using FetchCert.
++//
++// This method is only supported by CAs implementing RFC 8555.
++// See CreateCert for pre-RFC CAs.
++//
++// CreateCertFromOrder returns an error if the CA's response is unreasonably large.
++// Callers are encouraged to parse the returned value to ensure the certificate is valid and has the expected features.
++func (c *Client) CreateCertFromOrder(ctx context.Context, order *Order, csr []byte, bundle bool) (der [][]byte, certURL string, err error) {
++	if order == nil {
++		return nil, "", errors.New("acme: nil order")
++	}
++	if order.URI == "" {
++		return nil, "", errors.New("acme: order URI is empty")
++	}
++	if order.FinalizeURL == "" {
++		return nil, "", errors.New("acme: order finalize URL is empty")
++	}
++	return c.createOrderCert(ctx, order.FinalizeURL, order.URI, csr, bundle)
++}
++
++func (c *Client) createOrderCert(ctx context.Context, finalizeURL, orderURL string, csr []byte, bundle bool) (der [][]byte, certURL string, err error) {
+ 	if _, err := c.Discover(ctx); err != nil { // required by c.accountKID
+ 		return nil, "", err
+ 	}
+@@ -353,7 +419,7 @@ func (c *Client) CreateOrderCert(ctx context.Context, url string, csr []byte, bu
+ 	}{
+ 		CSR: base64.RawURLEncoding.EncodeToString(csr),
+ 	}
+-	res, err := c.post(ctx, nil, url, req, wantStatus(http.StatusOK))
++	res, err := c.post(ctx, nil, finalizeURL, req, wantStatus(http.StatusOK))
+ 	if err != nil {
+ 		return nil, "", err
+ 	}
+@@ -365,7 +431,10 @@ func (c *Client) CreateOrderCert(ctx context.Context, url string, csr []byte, bu
+ 
+ 	// Wait for CA to issue the cert if they haven't.
+ 	if o.Status != StatusValid {
+-		o, err = c.WaitOrder(ctx, o.URI)
++		if orderURL == "" {
++			orderURL = o.URI
++		}
++		o, err = c.WaitOrder(ctx, orderURL)
+ 	}
+ 	if err != nil {
+ 		return nil, "", err
+diff --git a/acme/rfc8555_test.go b/acme/rfc8555_test.go
+index e9cedb5..0fcbff5 100644
+--- a/acme/rfc8555_test.go
++++ b/acme/rfc8555_test.go
+@@ -99,6 +99,55 @@ func TestRFC_Discover(t *testing.T) {
+ 	if !dir.ExternalAccountRequired {
+ 		t.Error("dir.Meta.ExternalAccountRequired is false")
+ 	}
++	if dir.Profiles != nil {
++		t.Errorf("dir.Profiles is expected to be nil, got %+v", dir.Profiles)
++	}
++}
++
++func TestDiscover_WithProfiles(t *testing.T) {
++	const (
++		nonce       = "https://example.com/acme/new-nonce"
++		reg         = "https://example.com/acme/new-acct"
++		order       = "https://example.com/acme/new-order"
++		authz       = "https://example.com/acme/new-authz"
++		revoke      = "https://example.com/acme/revoke-cert"
++		keychange   = "https://example.com/acme/key-change"
++		metaTerms   = "https://example.com/acme/terms/2017-5-30"
++		metaWebsite = "https://www.example.com/"
++		metaCAA     = "example.com"
++	)
++	expected := map[ProfileName]string{"default": "Your favorite default profile", "tlsserver": "New and improved", "client": "For all your mutual TLS needs"}
++	profilesBytes, err := json.Marshal(expected)
++	if err != nil {
++		t.Fatalf("cannot marshal %+v: %+v", expected, err)
++	}
++	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Content-Type", "application/json")
++		fmt.Fprintf(w, `{
++			"newNonce": %q,
++			"newAccount": %q,
++			"newOrder": %q,
++			"newAuthz": %q,
++			"revokeCert": %q,
++			"keyChange": %q,
++			"meta": {
++				"termsOfService": %q,
++				"website": %q,
++				"caaIdentities": [%q],
++				"externalAccountRequired": true,
++				"profiles": %s
++			}
++		}`, nonce, reg, order, authz, revoke, keychange, metaTerms, metaWebsite, metaCAA, profilesBytes)
++	}))
++	defer ts.Close()
++	c := &Client{DirectoryURL: ts.URL}
++	dir, err := c.Discover(context.Background())
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !reflect.DeepEqual(dir.Profiles, expected) {
++		t.Errorf("got profiles = %+v; want %+v", dir.Profiles, expected)
++	}
+ }
+ 
+ func TestRFC_popNonce(t *testing.T) {
+@@ -247,6 +296,27 @@ func (s *acmeServer) start() {
+ 			return
+ 		}
+ 
++		if r.URL.Path == "/directory-with-profiles" {
++			fmt.Fprintf(w, `{
++				"newNonce": %q,
++				"newAccount": %q,
++				"newOrder": %q,
++				"newAuthz": %q,
++				"revokeCert": %q,
++				"keyChange": %q,
++                "meta": {"termsOfService": %q, "profiles": {"default": "Default", "server": "Server", "client": "Client"}}
++				}`,
++				s.url("/acme/new-nonce"),
++				s.url("/acme/new-account"),
++				s.url("/acme/new-order"),
++				s.url("/acme/new-authz"),
++				s.url("/acme/revoke-cert"),
++				s.url("/acme/key-change"),
++				s.url("/terms"),
++			)
++			return
++		}
++
+ 		// All other responses contain a nonce value unconditionally.
+ 		w.Header().Set("Replay-Nonce", s.nonce())
+ 		if r.URL.Path == "/acme/new-nonce" {
+@@ -788,6 +858,70 @@ func TestRFC_AuthorizeOrder(t *testing.T) {
+ 	}
+ }
+ 
++func TestRFC_AuthorizeOrder_WithOrderIssuanceProfile(t *testing.T) {
++	s := newACMEServer()
++	s.handle("/acme/new-account", func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Location", s.url("/accounts/1"))
++		w.WriteHeader(http.StatusOK)
++		w.Write([]byte(`{"status": "valid"}`))
++	})
++	s.handle("/acme/new-order", func(w http.ResponseWriter, r *http.Request) {
++		var req struct {
++			Profile string `json:"profile"`
++		}
++		decodeJWSRequest(t, &req, r.Body)
++		if req.Profile == "" {
++			w.WriteHeader(http.StatusBadRequest)
++			returnedErr := wireError{
++				Status:      http.StatusBadRequest,
++				Type:        "test:missing-issuance-profile",
++				Detail:      "expected an order issuance profile but received none",
++				Instance:    "",
++				Subproblems: []Subproblem{},
++			}
++			bs, _ := json.Marshal(&returnedErr)
++			w.Write(bs)
++			t.Errorf("got profile = %q; want %q", req.Profile, "server")
++		}
++		w.Header().Set("Location", s.url("/orders/1"))
++		w.WriteHeader(http.StatusCreated)
++		fmt.Fprintf(w, `{
++			"status": "pending",
++			"expires": "2019-09-01T00:00:00Z",
++			"notBefore": "2019-08-31T00:00:00Z",
++			"notAfter": "2019-09-02T00:00:00Z",
++			"identifiers": [{"type":"dns", "value":"example.org"}],
++			"authorizations": [%q],
++			"profile": %q
++		}`, s.url("/authz/1"), req.Profile)
++	})
++	s.start()
++	defer s.close()
++
++	cl := &Client{Key: testKeyEC, DirectoryURL: s.url("/directory-with-profiles")}
++	o, err := cl.AuthorizeOrder(context.Background(), DomainIDs("example.org"),
++		WithOrderNotBefore(time.Date(2019, 8, 31, 0, 0, 0, 0, time.UTC)),
++		WithOrderNotAfter(time.Date(2019, 9, 2, 0, 0, 0, 0, time.UTC)),
++		WithOrderIssuanceProfile("server"),
++	)
++	if err != nil {
++		t.Fatalf("unexpected error: %+v", err)
++	}
++	okOrder := &Order{
++		URI:         s.url("/orders/1"),
++		Status:      StatusPending,
++		Expires:     time.Date(2019, 9, 1, 0, 0, 0, 0, time.UTC),
++		NotBefore:   time.Date(2019, 8, 31, 0, 0, 0, 0, time.UTC),
++		NotAfter:    time.Date(2019, 9, 2, 0, 0, 0, 0, time.UTC),
++		Identifiers: []AuthzID{{Type: "dns", Value: "example.org"}},
++		AuthzURLs:   []string{s.url("/authz/1")},
++		Profile:     ProfileName("server"),
++	}
++	if !reflect.DeepEqual(o, okOrder) {
++		t.Errorf("AuthorizeOrder = %+v; want %+v", o, okOrder)
++	}
++}
++
+ func TestRFC_GetOrder(t *testing.T) {
+ 	s := newACMEServer()
+ 	s.handle("/acme/new-account", func(w http.ResponseWriter, r *http.Request) {
+@@ -979,6 +1113,80 @@ func TestRFC_CreateOrderCert(t *testing.T) {
+ 	}
+ }
+ 
++// TestRFC_CreateCertFromOrder tests that finalization responses work even when
++// they omit a Location header. Such a header isn't required by RFC 8555 in this
++// context and we should be able to complete an order without needing it.
++func TestRFC_CreateCertFromOrder(t *testing.T) {
++	q := &x509.CertificateRequest{
++		Subject: pkix.Name{CommonName: "example.org"},
++	}
++	csr, err := x509.CreateCertificateRequest(rand.Reader, q, testKeyEC)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1)}
++	leaf, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &testKeyEC.PublicKey, testKeyEC)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	s := newACMEServer()
++	s.handle("/acme/new-account", func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Location", s.url("/accounts/1"))
++		w.Write([]byte(`{"status": "valid"}`))
++	})
++	s.handle("/finalize", func(w http.ResponseWriter, r *http.Request) {
++		fmt.Fprint(w, `{"status":"processing"}`)
++	})
++	s.handle("/orders/1", func(w http.ResponseWriter, r *http.Request) {
++		fmt.Fprintf(w, `{"status":"valid", "certificate":%q}`, s.url("/crt"))
++	})
++	s.handle("/crt", func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Content-Type", "application/pem-certificate-chain")
++		pem.Encode(w, &pem.Block{Type: "CERTIFICATE", Bytes: leaf})
++	})
++	s.start()
++	defer s.close()
++
++	cl := &Client{Key: testKeyEC, DirectoryURL: s.url("/")}
++	order := &Order{URI: s.url("/orders/1"), FinalizeURL: s.url("/finalize")}
++	cert, curl, err := cl.CreateCertFromOrder(context.Background(), order, csr, true)
++	if err != nil {
++		t.Fatalf("CreateCertFromOrder: %v", err)
++	}
++	if _, err := x509.ParseCertificate(cert[0]); err != nil {
++		t.Errorf("ParseCertificate: %v", err)
++	}
++	if !reflect.DeepEqual(cert[0], leaf) {
++		t.Errorf("cert and leaf bytes don't match")
++	}
++	if u := s.url("/crt"); curl != u {
++		t.Errorf("curl = %q; want %q", curl, u)
++	}
++}
++
++// TestRFC_CreateCertFromOrderInvalidOrder tests that invalid CreateCertFromOrder
++// calls fail before making a request.
++func TestRFC_CreateCertFromOrderInvalidOrder(t *testing.T) {
++	cl := new(Client)
++	tests := []struct {
++		name  string
++		order *Order
++	}{
++		{"nil", nil},
++		{"empty URI", &Order{FinalizeURL: "https://example.com/finalize"}},
++		{"empty finalize URL", &Order{URI: "https://example.com/order/1"}},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			if _, _, err := cl.CreateCertFromOrder(context.Background(), tt.order, nil, false); err == nil {
++				t.Fatal("CreateCertFromOrder returned nil error")
++			}
++		})
++	}
++}
++
+ func TestRFC_AlreadyRevokedCert(t *testing.T) {
+ 	s := newACMEServer()
+ 	s.handle("/acme/revoke-cert", func(w http.ResponseWriter, r *http.Request) {
+diff --git a/acme/types.go b/acme/types.go
+index 4df7e6d..7f9caf7 100644
+--- a/acme/types.go
++++ b/acme/types.go
+@@ -60,6 +60,15 @@ var (
+ 	// errPreAuthorizationNotSupported indicates that the server does not
+ 	// support pre-authorization of identifiers.
+ 	errPreAuthorizationNotSupported = errors.New("acme: pre-authorization is not supported")
++
++	// errCADoesNotSupportProfiles indicates that [WithOrderIssuanceProfile] was
++	// included with a CA that does not advertise support for profiles in
++	// their directory.
++	errCADoesNotSupportProfiles = errors.New("acme: certificate authority does not support profiles")
++
++	// errProfileNotInSetOfSupportedProfiles indicates that the profile
++	// specified with [WithOrderIssuanceProfile] is not one supported by the CA
++	errProfileNotInSetOfSupportedProfiles = errors.New("acme: certificate authority does not advertise a profile with name")
+ )
+ 
+ // A Subproblem describes an ACME subproblem as reported in an Error.
+@@ -316,6 +325,14 @@ type Directory struct {
+ 	// ExternalAccountRequired indicates that the CA requires for all account-related
+ 	// requests to include external account binding information.
+ 	ExternalAccountRequired bool
++
++	// Profiles is a map of profile identifiers to URLs containing the description of the
++	// profile. The identifiers can be used with [WithOrderIssuanceProfile] to
++	// request issuance with a specific profile. If the map is empty, the
++	// CA does not support issuance profiles. Per the draft, "CAs MAY use data
++	// URIs to provide an in-line text description if they do not wish to host
++	// external documentation pages" (e.g., `data://` URLs).
++	Profiles map[ProfileName]string
+ }
+ 
+ // Order represents a client's request for a certificate.
+@@ -330,7 +347,7 @@ type Order struct {
+ 	// Possible values are StatusPending, StatusReady, StatusProcessing, StatusValid and StatusInvalid.
+ 	// Pending means the CA does not believe that the client has fulfilled the requirements.
+ 	// Ready indicates that the client has fulfilled all the requirements and can submit a CSR
+-	// to obtain a certificate. This is done with Client's CreateOrderCert.
++	// to obtain a certificate. This is done with Client's CreateCertFromOrder.
+ 	// Processing means the certificate is being issued.
+ 	// Valid indicates the CA has issued the certificate. It can be downloaded
+ 	// from the Order's CertURL. This is done with Client's FetchCert.
+@@ -374,6 +391,9 @@ type Order struct {
+ 
+ 	// The error that occurred while processing the order as received from a CA, if any.
+ 	Error *Error
++
++	// Profile is the optional issuance profile used for this order.
++	Profile ProfileName
+ }
+ 
+ // OrderOption allows customizing Client.AuthorizeOrder call.
+@@ -391,6 +411,18 @@ func WithOrderNotAfter(t time.Time) OrderOption {
+ 	return orderNotAfterOpt(t)
+ }
+ 
++// WithOrderIssuanceProfile sets the order's profile field. It should be used
++// with a profile present in the CA's [Directory.Profiles]. Specifying
++// the profile name here will add it to the order request. If specified when a
++// CA doesn't advertise support for profiles, an error will be returned prior
++// to sending the request. If a name is not in the directory, an error will be
++// returned prior to sending the request.
++// See also:
++// * https://datatracker.ietf.org/doc/draft-ietf-acme-profiles/
++func WithOrderIssuanceProfile(name ProfileName) OrderOption {
++	return orderProfileOpt(name)
++}
++
+ type orderNotBeforeOpt time.Time
+ 
+ func (orderNotBeforeOpt) privateOrderOpt() {}
+@@ -399,6 +431,12 @@ type orderNotAfterOpt time.Time
+ 
+ func (orderNotAfterOpt) privateOrderOpt() {}
+ 
++type orderProfileOpt string
++
++func (orderProfileOpt) privateOrderOpt() {}
++
++func (o orderProfileOpt) profileName() ProfileName { return ProfileName(o) }
++
+ // Authorization encodes an authorization response.
+ type Authorization struct {
+ 	// URI uniquely identifies a authorization.
+@@ -635,3 +673,5 @@ func WithTemplate(t *x509.Certificate) CertOption {
+ type certOptTemplate x509.Certificate
+ 
+ func (*certOptTemplate) privateCertOpt() {}
++
++type ProfileName string
+diff --git a/argon2/argon2_test.go b/argon2/argon2_test.go
+index 775b97a..662c3bc 100644
+--- a/argon2/argon2_test.go
++++ b/argon2/argon2_test.go
+@@ -24,6 +24,7 @@ var (
+ 
+ func TestArgon2(t *testing.T) {
+ 	defer func(sse4 bool) { useSSE4 = sse4 }(useSSE4)
++	defer func(lsx bool) { useLSX = lsx }(useLSX)
+ 
+ 	if useSSE4 {
+ 		t.Log("SSE4.1 version")
+@@ -32,6 +33,14 @@ func TestArgon2(t *testing.T) {
+ 		testArgon2id(t)
+ 		useSSE4 = false
+ 	}
++
++	if useLSX {
++		t.Log("LSX version")
++		testArgon2i(t)
++		testArgon2d(t)
++		testArgon2id(t)
++		useLSX = false
++	}
+ 	t.Log("generic version")
+ 	testArgon2i(t)
+ 	testArgon2d(t)
+diff --git a/argon2/blamka_generic.go b/argon2/blamka_generic.go
+index a481b22..4c9dabb 100644
+--- a/argon2/blamka_generic.go
++++ b/argon2/blamka_generic.go
+@@ -6,6 +6,10 @@ package argon2
+ 
+ var useSSE4 bool
+ 
++// useLSX reports whether the loong64 LSX vector implementation should be
++// used. It is set from cpu.Loong64.HasLSX in blamka_loong64.go's init().
++var useLSX bool
++
+ func processBlockGeneric(out, in1, in2 *block, xor bool) {
+ 	var t block
+ 	for i := range t {
+diff --git a/argon2/blamka_loong64.go b/argon2/blamka_loong64.go
+new file mode 100644
+index 0000000..e7daeb4
+--- /dev/null
++++ b/argon2/blamka_loong64.go
+@@ -0,0 +1,49 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build loong64 && gc && !purego
++
++package argon2
++
++import "golang.org/x/sys/cpu"
++
++func init() {
++	// useLSX (declared in blamka_generic.go) gates the LSX vector path.
++	// If the running CPU lacks LSX support, processBlockVX falls back
++	// to processBlockGeneric.
++	useLSX = cpu.Loong64.HasLSX
++}
++
++//go:noescape
++func blamkaLOONG64(b *block)
++
++//go:noescape
++func mixBlocksVX(out, a, b, c *block)
++
++//go:noescape
++func xorBlocksVX(out, a, b, c *block)
++
++func processBlock(out, in1, in2 *block) {
++	processBlockVX(out, in1, in2, false)
++}
++
++func processBlockXOR(out, in1, in2 *block) {
++	processBlockVX(out, in1, in2, true)
++}
++
++func processBlockVX(out, in1, in2 *block, xor bool) {
++	if !useLSX {
++		processBlockGeneric(out, in1, in2, xor)
++		return
++	}
++
++	var t block
++	mixBlocksVX(&t, in1, in2, &t)
++	blamkaLOONG64(&t)
++	if xor {
++		xorBlocksVX(out, in1, in2, &t)
++	} else {
++		mixBlocksVX(out, in1, in2, &t)
++	}
++}
+diff --git a/argon2/blamka_loong64.s b/argon2/blamka_loong64.s
+new file mode 100644
+index 0000000..7843a7c
+--- /dev/null
++++ b/argon2/blamka_loong64.s
+@@ -0,0 +1,240 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build loong64 && gc && !purego
++
++#include "textflag.h"
++
++// HALF_ROUND applies one BlaMka half-round (mul-add-xor-rotate) to two
++// groups of 4 columns, each packed 2-wide into V registers (v0/v2/v4/v6
++// hold one pair of columns in lane0/lane1, v1/v3/v5/v7 hold the other).
++// t0, t1 are scratch registers, one per independent column group.
++#define HALF_ROUND(v0, v1, v2, v3, v4, v5, v6, v7, t0, t1) \
++	VMULWEVVWU	v0, v2, t0; \
++	VADDV		t0, t0, t0; \
++	VADDV		v0, v2, v0; \
++	VADDV		v0, t0, v0; \
++	VXORV		v6, v0, v6; \
++	VROTRV		$32, v6, v6; \
++	VMULWEVVWU	v1, v3, t1; \
++	VADDV		t1, t1, t1; \
++	VADDV		v1, v3, v1; \
++	VADDV		v1, t1, v1; \
++	VXORV		v7, v1, v7; \
++	VROTRV		$32, v7, v7; \
++	VMULWEVVWU	v4, v6, t0; \
++	VADDV		t0, t0, t0; \
++	VADDV		v4, v6, v4; \
++	VADDV		v4, t0, v4; \
++	VXORV		v2, v4, v2; \
++	VROTRV		$24, v2, v2; \
++	VMULWEVVWU	v5, v7, t1; \
++	VADDV		t1, t1, t1; \
++	VADDV		v5, v7, v5; \
++	VADDV		v5, t1, v5; \
++	VXORV		v3, v5, v3; \
++	VROTRV		$24, v3, v3; \
++	VMULWEVVWU	v0, v2, t0; \
++	VADDV		t0, t0, t0; \
++	VADDV		v0, v2, v0; \
++	VADDV		v0, t0, v0; \
++	VXORV		v6, v0, v6; \
++	VROTRV		$16, v6, v6; \
++	VMULWEVVWU	v1, v3, t1; \
++	VADDV		t1, t1, t1; \
++	VADDV		v1, v3, v1; \
++	VADDV		v1, t1, v1; \
++	VXORV		v7, v1, v7; \
++	VROTRV		$16, v7, v7; \
++	VMULWEVVWU	v4, v6, t0; \
++	VADDV		t0, t0, t0; \
++	VADDV		v4, v6, v4; \
++	VADDV		v4, t0, v4; \
++	VXORV		v2, v4, v2; \
++	VROTRV		$63, v2, v2; \
++	VMULWEVVWU	v5, v7, t1; \
++	VADDV		t1, t1, t1; \
++	VADDV		v5, v7, v5; \
++	VADDV		v5, t1, v5; \
++	VXORV		v3, v5, v3; \
++	VROTRV		$63, v3, v3
++
++// SHUFFLE / SHUFFLE_INV: reused verbatim from blake2b_loong64.s -- amd64
++// avo source confirms argon2's SHUFFLE/SHUFFLE_INV and blake2b's SHUFFLE
++// are byte-for-byte identical macros (diagonalize / undiagonalize),
++// operating only on V2..V7 (V0/V1 untouched), with V13 held at zero.
++#define SHUFFLE \
++	VADDV		V2, V13, V12; \
++	VADDV		V6, V13, V16; \
++	VADDV		V4, V13, V14; \
++	VADDV		V5, V13, V4; \
++	VADDV		V14, V13, V5; \
++	VSHUF4IV	$9, V3, V2; \
++	VSHUF4IV	$9, V12, V3; \
++	VSHUF4IV	$3, V7, V6; \
++	VSHUF4IV	$3, V16, V7
++
++#define SHUFFLE_INV \
++	VADDV		V2, V13, V12; \
++	VADDV		V6, V13, V16; \
++	VADDV		V4, V13, V14; \
++	VADDV		V5, V13, V4; \
++	VADDV		V14, V13, V5; \
++	VSHUF4IV	$3, V3, V2; \
++	VSHUF4IV	$3, V12, V3; \
++	VSHUF4IV	$9, V7, V6; \
++	VSHUF4IV	$9, V16, V7
++
++// LOAD_MSG_0 / STORE_MSG_0: row pass. `off` is the byte offset of the
++// 128-byte (16-uint64) row group; within the macro the 8 loads step by
++// 16B (2 uint64 per V register). Called from blamkaLOONG64 with off
++// stepping by 128B across the 8 row groups -- do not confuse the two
++// strides.
++#define LOAD_MSG_0(off) \
++	VMOVQ	(off+0)(R4), V0; \
++	VMOVQ	(off+16)(R4), V1; \
++	VMOVQ	(off+32)(R4), V2; \
++	VMOVQ	(off+48)(R4), V3; \
++	VMOVQ	(off+64)(R4), V4; \
++	VMOVQ	(off+80)(R4), V5; \
++	VMOVQ	(off+96)(R4), V6; \
++	VMOVQ	(off+112)(R4), V7
++
++#define STORE_MSG_0(off) \
++	VMOVQ	V0, (off+0)(R4); \
++	VMOVQ	V1, (off+16)(R4); \
++	VMOVQ	V2, (off+32)(R4); \
++	VMOVQ	V3, (off+48)(R4); \
++	VMOVQ	V4, (off+64)(R4); \
++	VMOVQ	V5, (off+80)(R4); \
++	VMOVQ	V6, (off+96)(R4); \
++	VMOVQ	V7, (off+112)(R4)
++
++// LOAD_MSG_1 / STORE_MSG_1: diagonal pass. `off` is the byte offset within
++// a 128-byte row group; within the macro the 8 loads step by 128B (one
++// element from each of the 8 row groups, mirroring blamka_generic.go's
++// t[off], t[128+off], t[256+off], ...). Called from blamkaLOONG64 with
++// off stepping by 16B (2 uint64) across the 8 diagonal groups -- the
++// inner/outer strides are swapped relative to LOAD_MSG_0/STORE_MSG_0.
++#define LOAD_MSG_1(off) \
++	VMOVQ	(off+0)(R4), V0; \
++	VMOVQ	(off+128)(R4), V1; \
++	VMOVQ	(off+256)(R4), V2; \
++	VMOVQ	(off+384)(R4), V3; \
++	VMOVQ	(off+512)(R4), V4; \
++	VMOVQ	(off+640)(R4), V5; \
++	VMOVQ	(off+768)(R4), V6; \
++	VMOVQ	(off+896)(R4), V7
++
++#define STORE_MSG_1(off) \
++	VMOVQ	V0, (off+0)(R4); \
++	VMOVQ	V1, (off+128)(R4); \
++	VMOVQ	V2, (off+256)(R4); \
++	VMOVQ	V3, (off+384)(R4); \
++	VMOVQ	V4, (off+512)(R4); \
++	VMOVQ	V5, (off+640)(R4); \
++	VMOVQ	V6, (off+768)(R4); \
++	VMOVQ	V7, (off+896)(R4)
++
++// BLAMKA_ROUND_0(off): one full row pass over the 16-uint64 group at
++// byte offset off -- corresponds to a single call to blamkaGeneric
++// with the "row" argument order (t[off]..t[off+15]).
++#define BLAMKA_ROUND_0(off) \
++	LOAD_MSG_0(off); \
++	HALF_ROUND(V0, V1, V2, V3, V4, V5, V6, V7, V8, V9); \
++	SHUFFLE; \
++	HALF_ROUND(V0, V1, V2, V3, V4, V5, V6, V7, V8, V9); \
++	SHUFFLE_INV; \
++	STORE_MSG_0(off)
++
++// BLAMKA_ROUND_1(off): one full diagonal pass over the 16 uint64s at
++// diagonal offset off -- corresponds to a single call to blamkaGeneric
++// with the "diagonal" argument order (t[off], t[off+1], t[16+off], ...).
++#define BLAMKA_ROUND_1(off) \
++	LOAD_MSG_1(off); \
++	HALF_ROUND(V0, V1, V2, V3, V4, V5, V6, V7, V8, V9); \
++	SHUFFLE; \
++	HALF_ROUND(V0, V1, V2, V3, V4, V5, V6, V7, V8, V9); \
++	SHUFFLE_INV; \
++	STORE_MSG_1(off)
++
++// func blamkaLOONG64(b *block)
++TEXT ·blamkaLOONG64(SB), NOSPLIT, $0-8
++	MOVV	b+0(FP), R4
++
++	VXORV	V13, V13, V13	// V13 = 0, used by SHUFFLE/SHUFFLE_INV
++
++	// Round 0: 8 row passes, stride 128 bytes (16 uint64s).
++	BLAMKA_ROUND_0(0)
++	BLAMKA_ROUND_0(128)
++	BLAMKA_ROUND_0(256)
++	BLAMKA_ROUND_0(384)
++	BLAMKA_ROUND_0(512)
++	BLAMKA_ROUND_0(640)
++	BLAMKA_ROUND_0(768)
++	BLAMKA_ROUND_0(896)
++
++	// Round 1: 8 diagonal passes, stride 16 bytes (2 uint64s).
++	BLAMKA_ROUND_1(0)
++	BLAMKA_ROUND_1(16)
++	BLAMKA_ROUND_1(32)
++	BLAMKA_ROUND_1(48)
++	BLAMKA_ROUND_1(64)
++	BLAMKA_ROUND_1(80)
++	BLAMKA_ROUND_1(96)
++	BLAMKA_ROUND_1(112)
++
++	RET
++
++// func mixBlocksVX(out, a, b, c *block)
++TEXT ·mixBlocksVX(SB), NOSPLIT, $0-32
++	MOVV	out+0(FP), R4
++	MOVV	a+8(FP), R5
++	MOVV	b+16(FP), R6
++	MOVV	c+24(FP), R7
++	MOVV	$1024, R8
++
++	PCALIGN $16
++mixloop:
++	VMOVQ	(R5), V0
++	VMOVQ	(R6), V1
++	VMOVQ	(R7), V2
++	VXORV	V0, V1, V0
++	VXORV	V0, V2, V0
++	VMOVQ	V0, (R4)
++	ADDV	$16, R4
++	ADDV	$16, R5
++	ADDV	$16, R6
++	ADDV	$16, R7
++	SUBV	$16, R8
++	BNE	R8, R0, mixloop
++
++	RET
++
++// func xorBlocksVX(out, a, b, c *block)
++TEXT ·xorBlocksVX(SB), NOSPLIT, $0-32
++	MOVV	out+0(FP), R4
++	MOVV	a+8(FP), R5
++	MOVV	b+16(FP), R6
++	MOVV	c+24(FP), R7
++	MOVV	$1024, R8
++
++	PCALIGN $16
++xorloop:
++	VMOVQ	(R5), V0
++	VMOVQ	(R6), V1
++	VMOVQ	(R7), V2
++	VMOVQ	(R4), V3
++	VXORV	V0, V1, V0
++	VXORV	V0, V2, V0
++	VXORV	V0, V3, V0
++	VMOVQ	V0, (R4)
++	ADDV	$16, R4
++	ADDV	$16, R5
++	ADDV	$16, R6
++	ADDV	$16, R7
++	SUBV	$16, R8
++	BNE	R8, R0, xorloop
++
++	RET
+diff --git a/argon2/blamka_ref.go b/argon2/blamka_ref.go
+index 16d58c6..cf3e141 100644
+--- a/argon2/blamka_ref.go
++++ b/argon2/blamka_ref.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build !amd64 || purego || !gc
++//go:build (!amd64 && !loong64) || purego || !gc
+ 
+ package argon2
+ 
+diff --git a/blake2b/blake2b_loong64.go b/blake2b/blake2b_loong64.go
+new file mode 100644
+index 0000000..5e979eb
+--- /dev/null
++++ b/blake2b/blake2b_loong64.go
+@@ -0,0 +1,20 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build loong64 && gc && !purego
++
++package blake2b
++
++import "golang.org/x/sys/cpu"
++
++//go:noescape
++func hashBlocksVX(h *[8]uint64, c *[2]uint64, flag uint64, blocks []byte)
++
++func hashBlocks(h *[8]uint64, c *[2]uint64, flag uint64, blocks []byte) {
++	if cpu.Loong64.HasLSX {
++		hashBlocksVX(h, c, flag, blocks)
++	} else {
++		hashBlocksGeneric(h, c, flag, blocks)
++	}
++}
+diff --git a/blake2b/blake2b_loong64.s b/blake2b/blake2b_loong64.s
+new file mode 100644
+index 0000000..be9c436
+--- /dev/null
++++ b/blake2b/blake2b_loong64.s
+@@ -0,0 +1,252 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build loong64 && gc && !purego
++
++#include "textflag.h"
++
++DATA ·iv0<>+0(SB)/8, $0x6a09e667f3bcc908
++DATA ·iv0<>+8(SB)/8, $0xbb67ae8584caa73b
++GLOBL ·iv0<>(SB), RODATA|NOPTR, $16
++
++DATA ·iv1<>+0(SB)/8, $0x3c6ef372fe94f82b
++DATA ·iv1<>+8(SB)/8, $0xa54ff53a5f1d36f1
++GLOBL ·iv1<>(SB), RODATA|NOPTR, $16
++
++DATA ·iv2<>+0(SB)/8, $0x510e527fade682d1
++DATA ·iv2<>+8(SB)/8, $0x9b05688c2b3e6c1f
++GLOBL ·iv2<>(SB), RODATA|NOPTR, $16
++
++DATA ·iv3<>+0(SB)/8, $0x1f83d9abfb41bd6b
++DATA ·iv3<>+8(SB)/8, $0x5be0cd19137e2179
++GLOBL ·iv3<>(SB), RODATA|NOPTR, $16
++
++#define SHUFFLE_1 \
++	VADDV		V2, V13, V12; \	// V12 = V2
++	VADDV		V6, V13, V16; \	// V16 = V6
++	VADDV		V4, V13, V14; \	// V14 = V4
++	VADDV		V5, V13, V4; \	// V4 = V5
++	VADDV		V14, V13, V5; \	// V5 = V4
++	VSHUF4IV	$9, V3, V2; \
++	VSHUF4IV	$9, V12, V3; \
++	VSHUF4IV	$3, V7, V6; \
++	VSHUF4IV	$3, V16, V7; \
++
++#define SHUFFLE_2 \
++	VADDV		V2, V13, V12; \	// V12 = V2
++	VADDV		V6, V13, V16; \	// V16 = V6
++	VADDV		V4, V13, V14; \	// V14 = V4
++	VADDV		V5, V13, V4; \	// V4 = V5
++	VADDV		V14, V13, V5; \	// V5 = V4
++	VSHUF4IV	$3, V3, V2; \
++	VSHUF4IV	$3, V12, V3; \
++	VSHUF4IV	$9, V7, V6; \
++	VSHUF4IV	$9, V16, V7; \
++
++#define LOAD_M(a, b, c, d, e, f, g, h) \
++	VMOVQ	a, V8.V[0]; \
++	VMOVQ	b, V8.V[1]; \
++	VMOVQ	c, V9.V[0]; \
++	VMOVQ	d, V9.V[1]; \
++	VMOVQ	e, V10.V[0]; \
++	VMOVQ	f, V10.V[1]; \
++	VMOVQ	g, V11.V[0]; \
++	VMOVQ	h, V11.V[1]; \
++
++#define ROUND_0 \
++	VADDV	V0, V8, V0; \
++	VADDV	V1, V9, V1; \
++	VADDV	V0, V2, V0; \
++	VADDV	V1, V3, V1; \
++	VXORV	V6, V0, V6; \
++	VXORV	V7, V1, V7; \
++	VROTRV	$32, V6, V6; \
++	VROTRV	$32, V7, V7; \
++	VADDV	V4, V6, V4; \
++	VADDV	V5, V7, V5; \
++	VXORV	V2, V4, V2; \
++	VXORV	V3, V5, V3; \
++	VROTRV	$24, V2, V2; \
++	VROTRV	$24, V3, V3; \
++	VADDV	V0, V10, V0; \
++	VADDV	V1, V11, V1; \
++	VADDV	V0, V2, V0; \
++	VADDV	V1, V3, V1; \
++	VXORV	V6, V0, V6; \
++	VXORV	V7, V1, V7; \
++	VROTRV	$16, V6, V6; \
++	VROTRV	$16, V7, V7; \
++	VADDV	V4, V6, V4; \
++	VADDV	V5, V7, V5; \
++	VXORV	V2, V4, V2; \
++	VXORV	V3, V5, V3; \
++	VROTRV	$63, V2, V2; \
++	VROTRV	$63, V3, V3; \
++
++#define ROUND_8	ROUND_0
++
++// func hashBlocksVX(h *[8]uint64, c *[2]uint64, flag uint64, blocks []byte)
++TEXT ·hashBlocksVX(SB), NOSPLIT, $0-48
++	MOVV	h+0(FP), R4
++	MOVV	c+8(FP), R5
++	MOVV	flag+16(FP), R6
++	MOVV	blocks_base+24(FP), R7
++	MOVV	blocks_len+32(FP), R8
++	MOVV	(R5), R9	// c0
++	MOVV	8(R5), R10	// c1
++
++loop:
++	ADDV	$0x80, R9
++	SGTU	$0x80, R9, R11
++	ADDV	R10, R11, R10
++	VMOVQ	R9, V8.V[0]
++	VMOVQ	R10, V8.V[1]
++
++	MOVV	$·iv0<>(SB), R11
++	MOVV	$·iv1<>(SB), R12
++	MOVV	$·iv2<>(SB), R13
++	MOVV	$·iv3<>(SB), R14
++	VMOVQ	(R13), V6
++	VMOVQ	(R11), V4
++	VMOVQ	(R12), V5
++	MOVV	(R14), R15	// v14
++	MOVV	8(R14), R16
++	VXORV	V6, V8, V6
++	XOR	R15, R6, R15
++	VMOVQ	R16, V7.V[1]
++	VMOVQ	R15, V7.V[0]
++
++	VMOVQ	(R4), V0
++	VMOVQ	16(R4), V1
++	VMOVQ	32(R4), V2
++	VMOVQ	48(R4), V3
++
++	MOVV	0(R7), R11
++	MOVV	8(R7), R12
++	MOVV	16(R7), R13
++	MOVV	24(R7), R14
++	MOVV	32(R7), R15
++	MOVV	40(R7), R16
++	MOVV	48(R7), R17
++	MOVV	56(R7), R18
++	MOVV	64(R7), R19
++	MOVV	72(R7), R24
++	MOVV	80(R7), R25
++	MOVV	88(R7), R26
++	MOVV	96(R7), R27
++	MOVV	104(R7), R28
++	MOVV	112(R7), R29
++	MOVV	120(R7), R30
++
++	VXORV	V13, V13, V13	// V13=0
++
++	LOAD_M(R11, R13, R15, R17, R12, R14, R16, R18)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R19, R25, R27, R29, R24, R26, R28, R30)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R29, R15, R24, R28, R25, R19, R30, R17)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R12, R11, R26, R16, R27, R13, R18, R14)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R26, R27, R16, R30, R19, R11, R13, R28)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R25, R14, R18, R24, R29, R17, R12, R15)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R18, R14, R28, R26, R24, R12, R27, R29)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R13, R16, R15, R30, R17, R25, R11, R19)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R24, R16, R13, R25, R11, R18, R15, R30)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R29, R26, R17, R14, R12, R27, R19, R28)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R13, R17, R11, R19, R27, R25, R26, R14)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R15, R18, R30, R12, R28, R16, R29, R24)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R27, R12, R29, R15, R16, R30, R28, R25)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R11, R17, R24, R19, R18, R14, R13, R26)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R28, R18, R27, R14, R26, R29, R12, R24)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R16, R30, R19, R13, R11, R15, R17, R25)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R17, R29, R26, R11, R30, R24, R14, R19)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R27, R28, R12, R25, R13, R18, R15, R16)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R25, R19, R18, R12, R13, R15, R17, R16)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R30, R24, R14, R28, R26, R29, R27, R11)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R11, R13, R15, R17, R12, R14, R16, R18)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R19, R25, R27, R29, R24, R26, R28, R30)
++	ROUND_8
++	SHUFFLE_2
++
++	LOAD_M(R29, R15, R24, R28, R25, R19, R30, R17)
++	ROUND_0
++	SHUFFLE_1
++	LOAD_M(R12, R11, R26, R16, R27, R13, R18, R14)
++	ROUND_8
++	SHUFFLE_2
++
++	VMOVQ	(R4), V8
++	VMOVQ	16(R4), V9
++	VMOVQ	32(R4), V10
++	VMOVQ	48(R4), V11
++	VXORV	V0, V4, V0
++	VXORV	V1, V5, V1
++	VXORV	V2, V6, V2
++	VXORV	V3, V7, V3
++	VXORV	V0, V8, V0
++	VXORV	V1, V9, V1
++	VXORV	V2, V10, V2
++	VXORV	V3, V11, V3
++	VMOVQ	V0, (R4)
++	VMOVQ	V1, 16(R4)
++	VMOVQ	V2, 32(R4)
++	VMOVQ	V3, 48(R4)
++
++	SUBV	$128, R8
++	ADDV	$128, R7
++	BNE	R8, R0, loop
++
++	MOVV	R9, (R5)
++	MOVV	R10, 8(R5)
++
++	RET
+diff --git a/blake2b/blake2b_ref.go b/blake2b/blake2b_ref.go
+index 6e28668..70852a0 100644
+--- a/blake2b/blake2b_ref.go
++++ b/blake2b/blake2b_ref.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build !amd64 || purego || !gc
++//go:build (!amd64 && !loong64) || purego || !gc
+ 
+ package blake2b
+ 
+diff --git a/chacha20/chacha_loong64.go b/chacha20/chacha_loong64.go
+new file mode 100644
+index 0000000..9679f9e
+--- /dev/null
++++ b/chacha20/chacha_loong64.go
+@@ -0,0 +1,22 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build gc && !purego
++
++package chacha20
++
++import "golang.org/x/sys/cpu"
++
++const bufSize = 256
++
++//go:noescape
++func xorKeyStreamVX(dst, src []byte, key *[8]uint32, nonce *[3]uint32, counter *uint32)
++
++func (c *Cipher) xorKeyStreamBlocks(dst, src []byte) {
++	if cpu.Loong64.HasLSX {
++		xorKeyStreamVX(dst, src, &c.key, &c.nonce, &c.counter)
++	} else {
++		c.xorKeyStreamBlocksGeneric(dst, src)
++	}
++}
+diff --git a/chacha20/chacha_loong64.s b/chacha20/chacha_loong64.s
+new file mode 100644
+index 0000000..e377b43
+--- /dev/null
++++ b/chacha20/chacha_loong64.s
+@@ -0,0 +1,342 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++// derived from chacha_arm64.s
++
++//go:build gc && !purego
++
++#include "textflag.h"
++
++DATA	·constants+0x00(SB)/4, $0x61707865
++DATA	·constants+0x04(SB)/4, $0x3320646e
++DATA	·constants+0x08(SB)/4, $0x79622d32
++DATA	·constants+0x0c(SB)/4, $0x6b206574
++GLOBL	·constants(SB), NOPTR|RODATA, $32
++
++DATA	·incRotMatrix+0x00(SB)/4, $0x00000000
++DATA	·incRotMatrix+0x04(SB)/4, $0x00000001
++DATA	·incRotMatrix+0x08(SB)/4, $0x00000002
++DATA	·incRotMatrix+0x0c(SB)/4, $0x00000003
++GLOBL	·incRotMatrix(SB), NOPTR|RODATA, $32
++
++#define NUM_ROUNDS 10
++
++// func xorKeyStreamVX(dst, src []byte, key *[8]uint32, nonce *[3]uint32, counter *uint32)
++TEXT ·xorKeyStreamVX(SB), NOSPLIT, $0
++	MOVV	dst+0(FP), R4
++	MOVV	src+24(FP), R5
++	MOVV	src_len+32(FP), R6
++	MOVV	key+48(FP), R7
++	MOVV	nonce+56(FP), R8
++	MOVV	counter+64(FP), R9
++
++	MOVV	$·constants(SB), R10
++	MOVV	$·incRotMatrix(SB), R11
++
++	MOVW	(R9), R12
++
++loop:
++	MOVV	$NUM_ROUNDS, R15
++	// load 4-32bit data from incRotMatrix added to counter
++	VMOVQ	(R11), V30
++
++	// load contants
++	VMOVQ	(R10), V0.W4
++	VMOVQ	4(R10), V1.W4
++	VMOVQ	8(R10), V2.W4
++	VMOVQ	12(R10), V3.W4
++
++	// load keys
++	VMOVQ	(R7), V4.W4
++	VMOVQ	4(R7), V5.W4
++	VMOVQ	8(R7), V6.W4
++	VMOVQ	12(R7), V7.W4
++	VMOVQ	16(R7), V8.W4
++	VMOVQ	20(R7), V9.W4
++	VMOVQ	24(R7), V10.W4
++	VMOVQ	28(R7), V11.W4
++
++	// load counter + nonce
++	VMOVQ	(R9), V12.W4
++
++	VMOVQ	(R8), V13.W4
++	VMOVQ	4(R8), V14.W4
++	VMOVQ	8(R8), V15.W4
++
++	// update counter
++	VADDW	V30, V12, V12
++
++chacha:
++	// V0..V3 += V4..V7
++	// V12..V15 <<<= ((V12..V15 XOR V0..V3), 16)
++	VADDW	V0, V4, V0
++	VADDW	V1, V5, V1
++	VADDW	V2, V6, V2
++	VADDW	V3, V7, V3
++	VXORV	V12, V0, V12
++	VXORV	V13, V1, V13
++	VXORV	V14, V2, V14
++	VXORV	V15, V3, V15
++	VROTRW	$16, V12, V12
++	VROTRW	$16, V13, V13
++	VROTRW	$16, V14, V14
++	VROTRW	$16, V15, V15
++
++	// V8..V11 += V12..V15
++	// V4..V7 <<<= ((V4..V7 XOR V8..V11), 12)
++	VADDW	V8, V12, V8
++	VADDW	V9, V13, V9
++	VADDW	V10, V14, V10
++	VADDW	V11, V15, V11
++	VXORV	V4, V8, V4
++	VXORV	V5, V9, V5
++	VXORV	V6, V10, V6
++	VXORV	V7, V11, V7
++	VROTRW	$20, V4, V4
++	VROTRW	$20, V5, V5
++	VROTRW	$20, V6, V6
++	VROTRW	$20, V7, V7
++
++	// V0..V3 += V4..V7
++	// V12..V15 <<<= ((V12..V15 XOR V0..V3), 8)
++	VADDW	V0, V4, V0
++	VADDW	V1, V5, V1
++	VADDW	V2, V6, V2
++	VADDW	V3, V7, V3
++	VXORV	V12, V0, V12
++	VXORV	V13, V1, V13
++	VXORV	V14, V2, V14
++	VXORV	V15, V3, V15
++	VROTRW	$24, V12, V12
++	VROTRW	$24, V13, V13
++	VROTRW	$24, V14, V14
++	VROTRW	$24, V15, V15
++
++	// V8..V11 += V12..V15
++	// V4..V7 <<<= ((V4..V7 XOR V8..V11), 7)
++	VADDW	V12, V8, V8
++	VADDW	V13, V9, V9
++	VADDW	V14, V10, V10
++	VADDW	V15, V11, V11
++	VXORV	V4, V8, V4
++	VXORV	V5, V9, V5
++	VXORV	V6, V10, V6
++	VXORV	V7, V11, V7
++	VROTRW	$25, V4, V4
++	VROTRW	$25, V5, V5
++	VROTRW	$25, V6, V6
++	VROTRW	$25, V7, V7
++
++	// V0..V3 += V5..V7, V4
++	// V15,V12-V14 <<<= ((V15,V12-V14 XOR V0..V3), 16)
++	VADDW	V0, V5, V0
++	VADDW	V1, V6, V1
++	VADDW	V2, V7, V2
++	VADDW	V3, V4, V3
++	VXORV	V15, V0, V15
++	VXORV	V12, V1, V12
++	VXORV	V13, V2, V13
++	VXORV	V14, V3, V14
++	VROTRW	$16, V15, V15
++	VROTRW	$16, V12, V12
++	VROTRW	$16, V13, V13
++	VROTRW	$16, V14, V14
++
++	// V10,V11,V8,V9 += V15,V12,V13,V14
++	// V5,V6,V7,V4 <<<= ((V5,V6,V7,V4 XOR V10,V11,V8,V9), 12)
++	VADDW	V10, V15, V10
++	VADDW	V11, V12, V11
++	VADDW	V8, V13, V8
++	VADDW	V9, V14, V9
++	VXORV	V5, V10, V5
++	VXORV	V6, V11, V6
++	VXORV	V7, V8, V7
++	VXORV	V4, V9, V4
++	VROTRW	$20, V5, V5
++	VROTRW	$20, V6, V6
++	VROTRW	$20, V7, V7
++	VROTRW	$20, V4, V4
++
++	// V0..V3 += V5..V7, V4
++	// V15,V12-V14 <<<= ((V15,V12-V14 XOR V0..V3), 8)
++	VADDW	V5, V0, V0
++	VADDW	V6, V1, V1
++	VADDW	V7, V2, V2
++	VADDW	V4, V3, V3
++	VXORV	V15, V0, V15
++	VXORV	V12, V1, V12
++	VXORV	V13, V2, V13
++	VXORV	V14, V3, V14
++	VROTRW	$24, V15, V15
++	VROTRW	$24, V12, V12
++	VROTRW	$24, V13, V13
++	VROTRW	$24, V14, V14
++
++	// V10,V11,V8,V9 += V15,V12,V13,V14
++	// V5,V6,V7,V4 <<<= ((V5,V6,V7,V4 XOR V10,V11,V8,V9), 7)
++	VADDW	V15, V10, V10
++	VADDW	V12, V11, V11
++	VADDW	V13, V8, V8
++	VADDW	V14, V9, V9
++	VXORV	V5, V10, V5
++	VXORV	V6, V11, V6
++	VXORV	V7, V8, V7
++	VXORV	V4, V9, V4
++	VROTRW	$25, V5, V5
++	VROTRW	$25, V6, V6
++	VROTRW	$25, V7, V7
++	VROTRW	$25, V4, V4
++
++	SUBV	$1, R15
++	BNE	R15, R0, chacha
++
++	// load origin contants
++	VMOVQ	(R10), V16.W4
++	VMOVQ	4(R10), V17.W4
++	VMOVQ	8(R10), V18.W4
++	VMOVQ	12(R10), V19.W4
++
++	// load origin keys
++	VMOVQ	(R7), V20.W4
++	VMOVQ	4(R7), V21.W4
++	VMOVQ	8(R7), V22.W4
++	VMOVQ	12(R7), V23.W4
++	VMOVQ	16(R7), V24.W4
++	VMOVQ	20(R7), V25.W4
++	VMOVQ	24(R7), V26.W4
++	VMOVQ	28(R7), V27.W4
++
++	// add back the initial state to generate the key stream
++	VADDW	V30, V12, V12	// update counter in advance to prevent V30 from being overwritten
++	VADDW	V16, V0, V0
++	VADDW	V17, V1, V1
++	VADDW	V18, V2, V2
++	VADDW	V19, V3, V3
++
++	// load origin counter + nonce
++	VMOVQ	(R9), V28.W4
++	VMOVQ	(R8), V29.W4
++	VMOVQ	4(R8), V30.W4
++	VMOVQ	8(R8), V31.W4
++
++	VADDW	V20, V4, V4
++	VADDW	V21, V5, V5
++	VADDW	V22, V6, V6
++	VADDW	V23, V7, V7
++	VADDW	V24, V8, V8
++	VADDW	V25, V9, V9
++	VADDW	V26, V10, V10
++	VADDW	V27, V11, V11
++	VADDW	V28, V12, V12
++	VADDW	V29, V13, V13
++	VADDW	V30, V14, V14
++	VADDW	V31, V15, V15
++
++	// shuffle
++	VILVLW	V0, V1, V16
++	VILVHW	V0, V1, V17
++	VILVLW	V2, V3, V18
++	VILVHW	V2, V3, V19
++	VILVLW	V4, V5 ,V20
++	VILVHW	V4, V5, V21
++	VILVLW	V6, V7, V22
++	VILVHW	V6, V7, V23
++	VILVLW	V8, V9, V24
++	VILVHW	V8, V9, V25
++	VILVLW	V10, V11, V26
++	VILVHW	V10, V11, V27
++	VILVLW	V12, V13, V28
++	VILVHW	V12, V13, V29
++	VILVLW	V14, V15, V30
++	VILVHW	V14, V15, V31
++	VILVLV	V16, V18, V0
++	VILVHV	V16, V18, V4
++	VILVLV	V17, V19, V8
++	VILVHV	V17, V19, V12
++
++	// load src data from R5
++	VMOVQ	0(R5), V16
++	VMOVQ	16(R5), V17
++	VMOVQ	32(R5), V18
++	VMOVQ	48(R5), V19
++
++	VILVLV	V20, V22, V1
++	VILVHV	V20, V22, V5
++	VILVLV	V21, V23, V9
++	VILVHV	V21, V23, V13
++
++	VMOVQ	64(R5), V20
++	VMOVQ	80(R5), V21
++	VMOVQ	96(R5), V22
++	VMOVQ	112(R5), V23
++
++	VILVLV	V24, V26, V2
++	VILVHV	V24, V26, V6
++	VILVLV	V25, V27, V10
++	VILVHV	V25, V27, V14
++
++	VMOVQ	128(R5), V24
++	VMOVQ	144(R5), V25
++	VMOVQ	160(R5), V26
++	VMOVQ	176(R5), V27
++
++	VILVLV	V28, V30, V3
++	VILVHV	V28, V30, V7
++	VILVLV	V29, V31, V11
++	VILVHV	V29, V31, V15
++
++	VMOVQ	192(R5), V28
++	VMOVQ	208(R5), V29
++	VMOVQ	224(R5), V30
++	VMOVQ	240(R5), V31
++
++	VXORV	V0, V16, V16
++	VXORV	V1, V17, V17
++	VXORV	V2, V18, V18
++	VXORV	V3, V19, V19
++
++	VMOVQ	V16, 0(R4)
++	VMOVQ	V17, 16(R4)
++	VMOVQ	V18, 32(R4)
++	VMOVQ	V19, 48(R4)
++
++	VXORV	V4, V20, V20
++	VXORV	V5, V21, V21
++	VXORV	V6, V22, V22
++	VXORV	V7, V23, V23
++
++	VMOVQ	V20, 64(R4)
++	VMOVQ	V21, 80(R4)
++	VMOVQ	V22, 96(R4)
++	VMOVQ	V23, 112(R4)
++
++	VXORV	V8, V24, V24
++	VXORV	V9, V25, V25
++	VXORV	V10, V26, V26
++	VXORV	V11, V27, V27
++
++	VMOVQ	V24, 128(R4)
++	VMOVQ	V25, 144(R4)
++	VMOVQ	V26, 160(R4)
++	VMOVQ	V27, 176(R4)
++
++	VXORV	V12, V28, V28
++	VXORV	V13, V29, V29
++	VXORV	V14, V30, V30
++	VXORV	V15, V31, V31
++
++	VMOVQ	V28, 192(R4)
++	VMOVQ	V29, 208(R4)
++	VMOVQ	V30, 224(R4)
++	VMOVQ	V31, 240(R4)
++
++	ADD	$4, R12, R12
++	MOVW	R12, (R9) // update counter
++
++	ADDV	$256, R4, R4
++	ADDV	$256, R5, R5
++	SUBV    $256, R6, R6
++	BNE     R6, R0, loop
++
++	RET
+diff --git a/chacha20/chacha_noasm.go b/chacha20/chacha_noasm.go
+index c709b72..3853cc0 100644
+--- a/chacha20/chacha_noasm.go
++++ b/chacha20/chacha_noasm.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build (!arm64 && !s390x && !ppc64 && !ppc64le) || !gc || purego
++//go:build (!arm64 && !loong64 && !s390x && !ppc64 && !ppc64le) || !gc || purego
+ 
+ package chacha20
+ 
+diff --git a/go.mod b/go.mod
+index ee4b9e5..ccafadb 100644
+--- a/go.mod
++++ b/go.mod
+@@ -3,9 +3,9 @@ module golang.org/x/crypto
+ go 1.26.0
+ 
+ require (
+-	golang.org/x/net v0.58.0 // tagx:ignore
+-	golang.org/x/sys v0.48.0
+-	golang.org/x/term v0.46.0
++	golang.org/x/net v0.60.0 // tagx:ignore
++	golang.org/x/sys v0.49.0
++	golang.org/x/term v0.47.0
+ )
+ 
+-require golang.org/x/text v0.42.0 // indirect
++require golang.org/x/text v0.43.0 // indirect
+diff --git a/go.sum b/go.sum
+index c3d4507..d9e170f 100644
+--- a/go.sum
++++ b/go.sum
+@@ -1,8 +1,8 @@
+-golang.org/x/net v0.58.0 h1:ynWG7rqYi4ccpTEuPZ2QGWHktVEM9DMCj9yzDE0Q7To=
+-golang.org/x/net v0.58.0/go.mod h1:YwCddHnFlT7eLQqVprV19OnhLGtc5xOKgE0RyqgfWAU=
+-golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=
+-golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
+-golang.org/x/term v0.46.0 h1:3+OXuTbaKDgwk8jTi3aSLHRlmWqHEUDUtxnbFigO4YE=
+-golang.org/x/term v0.46.0/go.mod h1:+K02xbkittuwc0Am4abfA3Fc+XRGXkvBXNO88NCXPoc=
+-golang.org/x/text v0.42.0 h1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4LfdpmlUZqI=
+-golang.org/x/text v0.42.0/go.mod h1:ojzP1Z+2QtioaF8DTtO8K5q7JWVVYwZKenzujK0Zd0E=
++golang.org/x/net v0.60.0 h1:79p50tfZlm0J9YfoDsSi639qSXNGVwEzOPLCxM2FsYU=
++golang.org/x/net v0.60.0/go.mod h1:2DA/G1UfVbCpQPeWTmMPGY7Cs2PkBkwu743bVX5PIVg=
++golang.org/x/sys v0.49.0 h1:XbzkgYJHdqh/8m2Uu0W/dQv8nktxx4BFHp1M0gROTXA=
++golang.org/x/sys v0.49.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
++golang.org/x/term v0.47.0 h1:cpyOwQkr2Nzxe2p6KnrTG7Ei2wtzjsuSjhpXXepZ/BM=
++golang.org/x/term v0.47.0/go.mod h1:efAfAuG6RKABvg1ArGebRkvX6LXul14SM67o2e4mUCY=
++golang.org/x/text v0.43.0 h1:1QivrlhwAsnMOcqgOdl9my7s9OyZl8O5/UGUTJVXoWc=
++golang.org/x/text v0.43.0/go.mod h1:hbSIYA/amXcRXTFSZqh8tWHEoqRvvbKPJ2uz/KU+a+s=
+diff --git a/salsa20/salsa/salsa20_amd64_test.go b/salsa20/salsa/salsa20_amd64_test.go
+deleted file mode 100644
+index fe14604..0000000
+--- a/salsa20/salsa/salsa20_amd64_test.go
++++ /dev/null
+@@ -1,31 +0,0 @@
+-// Copyright 2019 The Go Authors. All rights reserved.
+-// Use of this source code is governed by a BSD-style
+-// license that can be found in the LICENSE file.
+-
+-//go:build amd64 && !purego && gc
+-
+-package salsa
+-
+-import (
+-	"bytes"
+-	"testing"
+-)
+-
+-func TestCounterOverflow(t *testing.T) {
+-	in := make([]byte, 4096)
+-	key := &[32]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5,
+-		6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2}
+-	for n, counter := range []*[16]byte{
+-		&[16]byte{0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0, 0, 0, 0},             // zero counter
+-		&[16]byte{0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff}, // counter about to overflow 32 bits
+-		&[16]byte{0, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 0xff, 0xff, 0xff, 0xff}, // counter above 32 bits
+-	} {
+-		out := make([]byte, 4096)
+-		XORKeyStream(out, in, counter, key)
+-		outGeneric := make([]byte, 4096)
+-		genericXORKeyStream(outGeneric, in, counter, key)
+-		if !bytes.Equal(out, outGeneric) {
+-			t.Errorf("%d: assembly and go implementations disagree", n)
+-		}
+-	}
+-}
+diff --git a/salsa20/salsa/salsa20_loong64.go b/salsa20/salsa/salsa20_loong64.go
+new file mode 100644
+index 0000000..ac70531
+--- /dev/null
++++ b/salsa20/salsa/salsa20_loong64.go
+@@ -0,0 +1,29 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build loong64 && !purego && gc
++
++package salsa
++
++import "golang.org/x/sys/cpu"
++
++// xorKeyStreamVX is implemented in salsa20_loong64.s.
++//
++//go:noescape
++func xorKeyStreamVX(out, in *byte, n uint64, nonce, key *byte)
++
++// XORKeyStream crypts bytes from in to out using the given key and counters.
++// In and out must overlap entirely or not at all. Counter
++// contains the raw salsa20 counter bytes (both nonce and block counter).
++func XORKeyStream(out, in []byte, counter *[16]byte, key *[32]byte) {
++	if len(in) == 0 {
++		return
++	}
++	_ = out[len(in)-1]
++	if cpu.Loong64.HasLSX {
++		xorKeyStreamVX(&out[0], &in[0], uint64(len(in)), &counter[0], &key[0])
++	} else {
++		genericXORKeyStream(out, in, counter, key)
++	}
++}
+diff --git a/salsa20/salsa/salsa20_loong64.s b/salsa20/salsa/salsa20_loong64.s
+new file mode 100644
+index 0000000..c529af0
+--- /dev/null
++++ b/salsa20/salsa/salsa20_loong64.s
+@@ -0,0 +1,455 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build !purego && gc
++
++#include "textflag.h"
++
++DATA	·constants+0x00(SB)/4, $0x61707865
++DATA	·constants+0x04(SB)/4, $0x3320646e
++DATA	·constants+0x08(SB)/4, $0x79622d32
++DATA	·constants+0x0c(SB)/4, $0x6b206574
++GLOBL	·constants(SB), NOPTR|RODATA, $32
++
++#define	NUM_ROUNDS 10
++
++// func xorKeyStreamVX(out, in *byte, n uint64, counter, key *byte)
++TEXT ·xorKeyStreamVX(SB), $0-40
++	MOVV	out+0(FP), R4
++	MOVV	in+8(FP), R5
++	MOVV	n+16(FP), R6
++	MOVV	counter+24(FP), R7
++	MOVV	key+32(FP), R8
++	MOVV	$·constants(SB), R10
++
++	BGE	R0, R6, ret
++
++	MOVV	8(R7), R9	// counter[8:16]
++
++loop256:
++	MOVV	$NUM_ROUNDS, R15
++	VXORV	V30, V30, V30	// V30 = 0
++
++	// load contants
++	VMOVQ	(R10), V0.W4
++	VMOVQ	4(R10), V5.W4
++	VMOVQ	8(R10), V10.W4
++	VMOVQ	12(R10), V15.W4
++
++	// load keys
++	VMOVQ	(R8), V1.W4
++	VMOVQ	4(R8), V2.W4
++	VMOVQ	8(R8), V3.W4
++	VMOVQ	12(R8), V4.W4
++	VMOVQ	16(R8), V11.W4
++	VMOVQ	20(R8), V12.W4
++	VMOVQ	24(R8), V13.W4
++	VMOVQ	28(R8), V14.W4
++
++	// load and update counter
++	VMOVQ	(R7), V6.W4
++	VMOVQ	4(R7), V7.W4
++
++	ADDV	$1, R9, R11
++	ADDV	$2, R9, R12
++	ADDV	$3, R9, R13
++	VMOVQ	R9, V8.W[0]
++	VMOVQ	R11, V8.W[1]
++	VMOVQ	R12, V8.W[2]
++	VMOVQ	R13, V8.W[3]
++	SRLV	$32, R9, R14
++	SRLV	$32, R11, R11
++	SRLV	$32, R12, R12
++	SRLV	$32, R13, R13
++	VMOVQ	R14, V9.W[0]
++	VMOVQ	R11, V9.W[1]
++	VMOVQ	R12, V9.W[2]
++	VMOVQ	R13, V9.W[3]
++
++	// backup V8 and V9
++	VADDV	V8, V30, V24	// V21 = V8
++	VADDV	V9, V30, V25	// V22 = V9
++
++salsa20_256:
++	VADDW	V0, V12, V26
++	VADDW	V5, V1, V27
++	VADDW	V10, V6, V28
++	VADDW	V15, V11, V29
++	VROTRW	$25, V26, V26
++	VROTRW	$25, V27, V27
++	VROTRW	$25, V28, V28
++	VROTRW	$25, V29, V29
++	VXORV	V4, V26, V4
++	VXORV	V9, V27, V9
++	VXORV	V14, V28, V14
++	VXORV	V3, V29, V3
++	VADDW	V4, V0, V26
++	VADDW	V9, V5, V27
++	VADDW	V14, V10, V28
++	VADDW	V3, V15, V29
++	VROTRW	$23, V26, V26
++	VROTRW	$23, V27, V27
++	VROTRW	$23, V28, V28
++	VROTRW	$23, V29, V29
++	VXORV	V8, V26, V8
++	VXORV	V13, V27, V13
++	VXORV	V2, V28, V2
++	VXORV	V7, V29, V7
++	VADDW	V8, V4, V26
++	VADDW	V13, V9, V27
++	VADDW	V2, V14, V28
++	VADDW	V7, V3, V29
++	VROTRW	$19, V26, V26
++	VROTRW	$19, V27, V27
++	VROTRW	$19, V28, V28
++	VROTRW	$19, V29, V29
++	VXORV	V12, V26, V12
++	VXORV	V1, V27, V1
++	VXORV	V6, V28, V6
++	VXORV	V11, V29, V11
++	VADDW	V12, V8, V26
++	VADDW	V1, V13, V27
++	VADDW	V6, V2, V28
++	VADDW	V11, V7, V29
++	VROTRW	$14, V26, V26
++	VROTRW	$14, V27, V27
++	VROTRW	$14, V28, V28
++	VROTRW	$14, V29, V29
++	VXORV	V0, V26, V0
++	VXORV	V5, V27, V5
++	VXORV	V10, V28, V10
++	VXORV	V15, V29, V15
++
++	VADDW	V0, V3, V26
++	VADDW	V5, V4, V27
++	VADDW	V10, V9, V28
++	VADDW	V15, V14, V29
++	VROTRW	$25, V26, V26
++	VROTRW	$25, V27, V27
++	VROTRW	$25, V28, V28
++	VROTRW	$25, V29, V29
++	VXORV	V1, V26, V1
++	VXORV	V6, V27, V6
++	VXORV	V11, V28, V11
++	VXORV	V12, V29, V12
++	VADDW	V1, V0, V26
++	VADDW	V6, V5, V27
++	VADDW	V11, V10, V28
++	VADDW	V12, V15, V29
++	VROTRW	$23, V26, V26
++	VROTRW	$23, V27, V27
++	VROTRW	$23, V28, V28
++	VROTRW	$23, V29, V29
++	VXORV	V2, V26, V2
++	VXORV	V7, V27, V7
++	VXORV	V8, V28, V8
++	VXORV	V13, V29, V13
++	VADDW	V2, V1, V26
++	VADDW	V7, V6, V27
++	VADDW	V8, V11, V28
++	VADDW	V13, V12, V29
++	VROTRW	$19, V26, V26
++	VROTRW	$19, V27, V27
++	VROTRW	$19, V28, V28
++	VROTRW	$19, V29, V29
++	VXORV	V3, V26, V3
++	VXORV	V4, V27, V4
++	VXORV	V9, V28, V9
++	VXORV	V14, V29, V14
++	VADDW	V3, V2, V26
++	VADDW	V4, V7, V27
++	VADDW	V9, V8, V28
++	VADDW	V14, V13, V29
++	VROTRW	$14, V26, V26
++	VROTRW	$14, V27, V27
++	VROTRW	$14, V28, V28
++	VROTRW	$14, V29, V29
++	VXORV	V0, V26, V0
++	VXORV	V5, V27, V5
++	VXORV	V10, V28, V10
++	VXORV	V15, V29, V15
++
++	SUBV	$1, R15
++	BNE	R15, R0, salsa20_256
++
++	// load origin contants
++	VMOVQ	(R10), V16.W4
++	VMOVQ	4(R10), V21.W4
++	VMOVQ	8(R10), V26.W4
++	VMOVQ	12(R10), V31.W4
++
++	// load origin keys
++	VMOVQ	(R8), V17.W4
++	VMOVQ	4(R8), V18.W4
++	VMOVQ	8(R8), V19.W4
++	VMOVQ	12(R8), V20.W4
++	VMOVQ	16(R8), V27.W4
++	VMOVQ	20(R8), V28.W4
++	VMOVQ	24(R8), V29.W4
++	VMOVQ	28(R8), V30.W4
++
++	// load origin counter
++	VMOVQ	(R7), V22.W4
++	VMOVQ	4(R7), V23.W4
++
++	// add back the initial state to generate the key stream
++	VADDW	V0, V16, V0
++	VADDW	V1, V17, V1
++	VADDW	V2, V18, V2
++	VADDW	V3, V19, V3
++	VADDW	V4, V20, V4
++	VADDW	V5, V21, V5
++	VADDW	V6, V22, V6
++	VADDW	V7, V23, V7
++	VADDW	V8, V24, V8
++	VADDW	V9, V25, V9
++	VADDW	V10, V26, V10
++	VADDW	V11, V27, V11
++	VADDW	V12, V28, V12
++	VADDW	V13, V29, V13
++	VADDW	V14, V30, V14
++	VADDW	V15, V31, V15
++
++	// shuffle
++	VILVLW	V0, V1, V16
++	VILVHW	V0, V1, V17
++	VILVLW	V2, V3, V18
++	VILVHW	V2, V3, V19
++	VILVLW	V4, V5 ,V20
++	VILVHW	V4, V5, V21
++	VILVLW	V6, V7, V22
++	VILVHW	V6, V7, V23
++	VILVLW	V8, V9, V24
++	VILVHW	V8, V9, V25
++	VILVLW	V10, V11, V26
++	VILVHW	V10, V11, V27
++	VILVLW	V12, V13, V28
++	VILVHW	V12, V13, V29
++	VILVLW	V14, V15, V30
++	VILVHW	V14, V15, V31
++	VILVLV	V16, V18, V0
++	VILVHV	V16, V18, V4
++	VILVLV	V17, V19, V8
++	VILVHV	V17, V19, V12
++	VILVLV	V20, V22, V1
++	VILVHV	V20, V22, V5
++	VILVLV	V21, V23, V9
++	VILVHV	V21, V23, V13
++	VILVLV	V24, V26, V2
++	VILVHV	V24, V26, V6
++	VILVLV	V25, V27, V10
++	VILVHV	V25, V27, V14
++	VILVLV	V28, V30, V3
++	VILVHV	V28, V30, V7
++	VILVLV	V29, V31, V11
++	VILVHV	V29, V31, V15
++
++	SGTU	$256, R6, R11
++	BNE	R11, R0, less_than_256
++
++	// load src data from R5
++	VMOVQ	0(R5), V16
++	VMOVQ	16(R5), V17
++	VMOVQ	32(R5), V18
++	VMOVQ	48(R5), V19
++	VMOVQ	64(R5), V20
++	VMOVQ	80(R5), V21
++	VMOVQ	96(R5), V22
++	VMOVQ	112(R5), V23
++	VMOVQ	128(R5), V24
++	VMOVQ	144(R5), V25
++	VMOVQ	160(R5), V26
++	VMOVQ	176(R5), V27
++	VMOVQ	192(R5), V28
++	VMOVQ	208(R5), V29
++	VMOVQ	224(R5), V30
++	VMOVQ	240(R5), V31
++
++	VXORV	V0, V16, V16
++	VXORV	V1, V17, V17
++	VXORV	V2, V18, V18
++	VXORV	V3, V19, V19
++	VXORV	V4, V20, V20
++	VXORV	V5, V21, V21
++	VXORV	V6, V22, V22
++	VXORV	V7, V23, V23
++	VXORV	V8, V24, V24
++	VXORV	V9, V25, V25
++	VXORV	V10, V26, V26
++	VXORV	V11, V27, V27
++	VXORV	V12, V28, V28
++	VXORV	V13, V29, V29
++	VXORV	V14, V30, V30
++	VXORV	V15, V31, V31
++
++	VMOVQ	V16, 0(R4)
++	VMOVQ	V17, 16(R4)
++	VMOVQ	V18, 32(R4)
++	VMOVQ	V19, 48(R4)
++	VMOVQ	V20, 64(R4)
++	VMOVQ	V21, 80(R4)
++	VMOVQ	V22, 96(R4)
++	VMOVQ	V23, 112(R4)
++	VMOVQ	V24, 128(R4)
++	VMOVQ	V25, 144(R4)
++	VMOVQ	V26, 160(R4)
++	VMOVQ	V27, 176(R4)
++	VMOVQ	V28, 192(R4)
++	VMOVQ	V29, 208(R4)
++	VMOVQ	V30, 224(R4)
++	VMOVQ	V31, 240(R4)
++
++	ADDV	$4, R9, R9	// update counter
++
++	SUBV    $256, R6, R6
++	ADDV	$256, R4, R4
++	ADDV	$256, R5, R5
++	SGTU	$256, R6, R11
++	BEQ     R11, R0, loop256
++	BEQ	R6, R0, ret
++	JMP	loop256		// regenerate a fresh keystream for the tail
++
++less_than_256:
++	VXORV	V30, V30, V30	// V30=0
++	SGTU	$128, R6, R11
++	BNE	R11, R0, less_than_128
++	SUBV	$128, R6
++	VMOVQ	(R5), V16
++	VMOVQ	16(R5), V17
++	VMOVQ	32(R5), V18
++	VMOVQ	48(R5), V19
++	VMOVQ	64(R5), V20
++	VMOVQ	80(R5), V21
++	VMOVQ	96(R5), V22
++	VMOVQ	112(R5), V23
++	VXORV	V0, V16, V16
++	VXORV	V1, V17, V17
++	VXORV	V2, V18, V18
++	VXORV	V3, V19, V19
++	VXORV	V4, V20, V20
++	VXORV	V5, V21, V21
++	VXORV	V6, V22, V22
++	VXORV	V7, V23, V23
++	VMOVQ	V16, (R4)
++	VMOVQ	V17, 16(R4)
++	VMOVQ	V18, 32(R4)
++	VMOVQ	V19, 48(R4)
++	VMOVQ	V20, 64(R4)
++	VMOVQ	V21, 80(R4)
++	VMOVQ	V22, 96(R4)
++	VMOVQ	V23, 112(R4)
++	BEQ	R6, R0, ret
++	ADDV	$128, R5, R5
++	ADDV	$128, R4, R4
++	VADDV	V8, V30, V0
++	VADDV	V9, V30, V1
++	VADDV	V10, V30, V2
++	VADDV	V11, V30, V3
++	VADDV	V12, V30, V4
++	VADDV	V13, V30, V5
++	VADDV	V14, V30, V6
++	VADDV	V15, V30, V7
++
++less_than_128:
++	SGTU	$64, R6, R11
++	BNE	R11, R0, less_than_64
++	SUBV	$64, R6
++	VMOVQ	(R5), V16
++	VMOVQ	16(R5), V17
++	VMOVQ	32(R5), V18
++	VMOVQ	48(R5), V19
++	VXORV	V0, V16, V16
++	VXORV	V1, V17, V17
++	VXORV	V2, V18, V18
++	VXORV	V3, V19, V19
++	VMOVQ	V16, (R4)
++	VMOVQ	V17, 16(R4)
++	VMOVQ	V18, 32(R4)
++	VMOVQ	V19, 48(R4)
++	BEQ	R6, R0, ret
++	ADDV	$64, R5
++	ADDV	$64, R4
++	VADDV	V4, V30, V0
++	VADDV	V5, V30, V1
++	VADDV	V6, V30, V2
++	VADDV	V7, V30, V3
++
++less_than_64:
++	SGTU	$32, R6, R11
++	BNE	R11, R0, less_than_32
++	SUBV	$32, R6
++	VMOVQ	(R5), V16
++	VMOVQ	16(R5), V17
++	VXORV	V0, V16, V16
++	VXORV	V1, V17, V17
++	VMOVQ	V16, (R4)
++	VMOVQ	V17, 16(R4)
++	BEQ	R6, R0, ret
++	ADDV	$32, R5
++	ADDV	$32, R4
++	VADDV	V2, V30, V0
++	VADDV	V3, V30, V1
++
++less_than_32:
++	SGTU	$16, R6, R11
++	BNE	R11, R0, less_than_16
++	SUBV	$16, R6
++	VMOVQ	(R5), V16
++	VXORV	V16, V0, V16
++	VMOVQ	V16, (R4)
++	BEQ	R6, R0, ret
++	ADDV	$16, R5
++	ADDV	$16, R4
++	VADDV	V1, V30, V0
++
++less_than_16:
++	SGTU	$8, R6, R11
++	BNE	R11, R0, less_than_8
++	SUBV	$8, R6
++	VMOVQ	V0.V[0], R11
++	VMOVQ	V0.V[1], R13
++	MOVV	(R5), R12
++	XOR	R11, R12, R12
++	MOVV	R12, (R4)
++	BEQ	R6, R0, ret
++	ADDV	$8, R5
++	ADDV	$8, R4
++	VMOVQ	R13, V0.V[0]
++
++less_than_8:
++	SGTU	$4, R6, R11
++	BNE	R11, R0, less_than_4
++	SUBV	$4, R6
++	VMOVQ	V0.W[0], R11
++	VMOVQ	V0.W[1], R13
++	MOVWU	(R5), R12
++	XOR	R11, R12, R12
++	MOVWU	R12, (R4)
++	BEQ	R6, R0, ret
++	ADDV	$4, R5
++	ADDV	$4, R4
++	VMOVQ	R13, V0.W[0]
++
++less_than_4:
++	SGTU	$2, R6, R11
++	BNE	R11, R0, less_than_2
++	SUBV	$2, R6
++	VMOVQ	V0.H[0], R11
++	VMOVQ	V0.H[1], R13
++	MOVHU	(R5), R12
++	XOR	R11, R12, R12
++	MOVHU	R12, (R4)
++	BEQ	R6, R0, ret
++	ADDV	$2, R5
++	ADDV	$2, R4
++	VMOVQ	R13, V0.H[0]
++
++less_than_2:
++	VMOVQ	V0.B[0], R11
++	MOVBU	(R5), R12
++	XOR	R11, R12, R12
++	MOVBU	R12, (R4)
++
++ret:
++	RET
+diff --git a/salsa20/salsa/salsa20_noasm.go b/salsa20/salsa/salsa20_noasm.go
+index 9448760..64e262d 100644
+--- a/salsa20/salsa/salsa20_noasm.go
++++ b/salsa20/salsa/salsa20_noasm.go
+@@ -2,7 +2,7 @@
+ // Use of this source code is governed by a BSD-style
+ // license that can be found in the LICENSE file.
+ 
+-//go:build !amd64 || purego || !gc
++//go:build (!amd64 && !loong64) || purego || !gc
+ 
+ package salsa
+ 
+diff --git a/salsa20/salsa/salsa20_test.go b/salsa20/salsa/salsa20_test.go
+new file mode 100644
+index 0000000..80e4ed3
+--- /dev/null
++++ b/salsa20/salsa/salsa20_test.go
+@@ -0,0 +1,66 @@
++// Copyright 2019 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build (amd64 || loong64) && !purego && gc
++
++package salsa
++
++import (
++	"bytes"
++	"testing"
++)
++
++func TestCounterOverflow(t *testing.T) {
++	in := make([]byte, 4096)
++	key := &[32]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5,
++		6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2}
++	for n, counter := range []*[16]byte{
++		&[16]byte{0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0, 0, 0, 0},             // zero counter
++		&[16]byte{0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff}, // counter about to overflow 32 bits
++		&[16]byte{0, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 0xff, 0xff, 0xff, 0xff}, // counter above 32 bits
++	} {
++		out := make([]byte, 4096)
++		XORKeyStream(out, in, counter, key)
++		outGeneric := make([]byte, 4096)
++		genericXORKeyStream(outGeneric, in, counter, key)
++		if !bytes.Equal(out, outGeneric) {
++			t.Errorf("%d: assembly and go implementations disagree", n)
++		}
++	}
++}
++
++// TestUnalignedLengths verifies that input lengths that are not multiples of
++// the 256-byte main loop produce the same keystream as the generic
++// implementation. This is a regression test for the LoongArch LSX keystream
++// reuse bug (golang/go#81939), where the <256-byte tail reused the keystream
++// vectors of the previous 256-byte iteration instead of generating fresh
++// blocks.
++func TestUnalignedLengths(t *testing.T) {
++	key := &[32]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5,
++		6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2}
++	counter := &[16]byte{0, 1, 2, 3, 4, 5, 6, 7}
++
++	// Sweep every length up to 2*256+64 so that every tail branch
++	// (128/64/32/16/8/4/2/1) is exercised both with and without a
++	// preceding full 256-byte iteration. Include the reported
++	// reproducer length 257 and boundary cases explicitly.
++	sizes := []int{0, 1, 255, 256, 257, 384, 511, 512, 513, 767, 768, 769}
++	for n := 1; n <= 2*256+64; n++ {
++		sizes = append(sizes, n)
++	}
++
++	for _, n := range sizes {
++		in := make([]byte, n)
++		for i := range in {
++			in[i] = byte(i)
++		}
++		out := make([]byte, n)
++		outGeneric := make([]byte, n)
++		XORKeyStream(out, in, counter, key)
++		genericXORKeyStream(outGeneric, in, counter, key)
++		if !bytes.Equal(out, outGeneric) {
++			t.Errorf("n=%d: assembly and go implementations disagree", n)
++		}
++	}
++}
+diff --git a/ssh/agent/client.go b/ssh/agent/client.go
+index eb96184..fad53dc 100644
+--- a/ssh/agent/client.go
++++ b/ssh/agent/client.go
+@@ -878,6 +878,9 @@ var certKeyAlgoNames = map[string]string{
+ 	ssh.CertAlgoSKECDSA256v01:  ssh.KeyAlgoSKECDSA256,
+ 	ssh.CertAlgoED25519v01:     ssh.KeyAlgoED25519,
+ 	ssh.CertAlgoSKED25519v01:   ssh.KeyAlgoSKED25519,
++	ssh.CertAlgoMLDSA44v01Go:   ssh.KeyAlgoMLDSA44,
++	ssh.CertAlgoMLDSA65v01Go:   ssh.KeyAlgoMLDSA65,
++	ssh.CertAlgoMLDSA87v01Go:   ssh.KeyAlgoMLDSA87,
+ }
+ 
+ // underlyingAlgo returns the signature algorithm associated with algo (which is
+diff --git a/ssh/agent/mldsa_test.go b/ssh/agent/mldsa_test.go
+new file mode 100644
+index 0000000..044c819
+--- /dev/null
++++ b/ssh/agent/mldsa_test.go
+@@ -0,0 +1,149 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build go1.27 && !fips140v1.0
++
++package agent
++
++import (
++	"bytes"
++	"crypto/mldsa"
++	"crypto/rand"
++	"errors"
++	"strings"
++	"testing"
++
++	"golang.org/x/crypto/ssh"
++)
++
++func TestMLDSAKeys(t *testing.T) {
++	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
++	if err != nil {
++		t.Fatal(err)
++	}
++	certKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
++	if err != nil {
++		t.Fatal(err)
++	}
++	certSigner, err := ssh.NewSignerFromKey(certKey)
++	if err != nil {
++		t.Fatal(err)
++	}
++	cert := &ssh.Certificate{
++		Key:             certSigner.PublicKey(),
++		CertType:        ssh.UserCert,
++		ValidPrincipals: []string{"testuser"},
++		ValidBefore:     ssh.CertTimeInfinity,
++	}
++	if err := cert.SignCert(rand.Reader, testSigners["ed25519"]); err != nil {
++		t.Fatalf("SignCert: %v", err)
++	}
++
++	keyring := NewKeyring()
++	for _, k := range []AddedKey{
++		{PrivateKey: key, Comment: "key"},
++		{PrivateKey: certKey, Certificate: cert, Comment: "cert"},
++	} {
++		if err := keyring.Add(k); err != nil {
++			t.Fatalf("Keyring.Add: %v", err)
++		}
++	}
++	agent, cleanup := startAgent(t, keyring)
++	defer cleanup()
++
++	for _, k := range []AddedKey{
++		{PrivateKey: key},
++		{PrivateKey: certKey, Certificate: cert},
++	} {
++		if err := agent.Add(k); err == nil || !strings.Contains(err.Error(), "unsupported key type") {
++			t.Errorf("Add over the protocol: %v, want an unsupported key type error", err)
++		}
++	}
++
++	keys, err := agent.List()
++	if err != nil {
++		t.Fatalf("List: %v", err)
++	}
++	if len(keys) != 2 || keys[0].Type() != ssh.KeyAlgoMLDSA65 || keys[1].Type() != ssh.CertAlgoMLDSA65v01Go {
++		t.Fatalf("List returned %v", keys)
++	}
++	data := []byte("sign me")
++	for _, k := range keys {
++		sig, err := agent.Sign(k, data)
++		if err != nil {
++			t.Fatalf("Sign(%s): %v", k.Type(), err)
++		}
++		pub, err := ssh.ParsePublicKey(k.Marshal())
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := pub.Verify(data, sig); err != nil {
++			t.Errorf("Verify(%s): %v", k.Type(), err)
++		}
++	}
++
++	// The certificate signer must sign with the underlying algorithm, which
++	// is what the client asks for during public key authentication.
++	signers, err := agent.Signers()
++	if err != nil {
++		t.Fatalf("Signers: %v", err)
++	}
++	as := signers[1].(ssh.AlgorithmSigner)
++	if _, err := as.SignWithAlgorithm(rand.Reader, data, ssh.KeyAlgoMLDSA65); err != nil {
++		t.Errorf("SignWithAlgorithm(%s): %v", ssh.KeyAlgoMLDSA65, err)
++	}
++	if _, err := as.SignWithAlgorithm(rand.Reader, data, ssh.KeyAlgoMLDSA44); err == nil {
++		t.Errorf("SignWithAlgorithm(%s) accepted the wrong algorithm", ssh.KeyAlgoMLDSA44)
++	}
++
++	checker := &ssh.CertChecker{IsUserAuthority: func(k ssh.PublicKey) bool {
++		return bytes.Equal(k.Marshal(), testPublicKeys["ed25519"].Marshal())
++	}}
++	for _, tt := range []struct {
++		name   string
++		signer ssh.Signer
++		accept func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error)
++	}{
++		{"key", signers[0], func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
++			if !bytes.Equal(k.Marshal(), keys[0].Marshal()) {
++				return nil, errors.New("pubkey rejected")
++			}
++			return nil, nil
++		}},
++		{"cert", signers[1], checker.Authenticate},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			a, b, err := netPipe()
++			if err != nil {
++				t.Fatalf("netPipe: %v", err)
++			}
++			defer a.Close()
++			defer b.Close()
++
++			serverConf := &ssh.ServerConfig{
++				PublicKeyAuthAlgorithms: []string{ssh.KeyAlgoMLDSA65},
++				PublicKeyCallback:       tt.accept,
++			}
++			serverConf.AddHostKey(testSigners["ed25519"])
++			serverErr := make(chan error, 1)
++			go func() {
++				_, _, _, err := ssh.NewServerConn(a, serverConf)
++				serverErr <- err
++			}()
++
++			conn, _, _, err := ssh.NewClientConn(b, "", &ssh.ClientConfig{
++				User:            "testuser",
++				Auth:            []ssh.AuthMethod{ssh.PublicKeys(tt.signer)},
++				HostKeyCallback: ssh.InsecureIgnoreHostKey(),
++			})
++			if err != nil {
++				t.Fatalf("NewClientConn: %v (server: %v)", err, <-serverErr)
++			}
++			defer conn.Close()
++			if err := <-serverErr; err != nil {
++				t.Errorf("NewServerConn: %v", err)
++			}
++		})
++	}
++}
+diff --git a/ssh/certs.go b/ssh/certs.go
+index a3b802e..8788a94 100644
+--- a/ssh/certs.go
++++ b/ssh/certs.go
+@@ -35,6 +35,15 @@ const (
+ 	CertAlgoED25519v01     = "ssh-ed25519-cert-v01@openssh.com"
+ 	CertAlgoSKED25519v01   = "sk-ssh-ed25519-cert-v01@openssh.com"
+ 
++	// CertAlgoMLDSA44v01Go, CertAlgoMLDSA65v01Go and CertAlgoMLDSA87v01Go
++	// are certificate algorithms based on ML-DSA. No specification defines
++	// them, so these are vendor names as per RFC 4251, Section 4.2. The
++	// format is that of [SSH-CERTS], with the public key encoded as in
++	// [SSH-MLDSA], Section 4.
++	CertAlgoMLDSA44v01Go = "ssh-mldsa-44-cert-v01@golang.org"
++	CertAlgoMLDSA65v01Go = "ssh-mldsa-65-cert-v01@golang.org"
++	CertAlgoMLDSA87v01Go = "ssh-mldsa-87-cert-v01@golang.org"
++
+ 	// CertAlgoRSASHA256v01 and CertAlgoRSASHA512v01 can't appear as a
+ 	// Certificate.Type (or PublicKey.Type), but only in
+ 	// ClientConfig.HostKeyAlgorithms.
+@@ -525,6 +534,9 @@ var certKeyAlgoNames = map[string]string{
+ 	CertAlgoSKECDSA256v01:  KeyAlgoSKECDSA256,
+ 	CertAlgoED25519v01:     KeyAlgoED25519,
+ 	CertAlgoSKED25519v01:   KeyAlgoSKED25519,
++	CertAlgoMLDSA44v01Go:   KeyAlgoMLDSA44,
++	CertAlgoMLDSA65v01Go:   KeyAlgoMLDSA65,
++	CertAlgoMLDSA87v01Go:   KeyAlgoMLDSA87,
+ }
+ 
+ // underlyingAlgo returns the signature algorithm associated with algo (which is
+diff --git a/ssh/cipher.go b/ssh/cipher.go
+index 48d0199..d83cacf 100644
+--- a/ssh/cipher.go
++++ b/ssh/cipher.go
+@@ -414,10 +414,34 @@ func (c *gcmCipher) readCipherPacket(seqNum uint32, r io.Reader) ([]byte, error)
+ 	return plain, nil
+ }
+ 
+-// cbcCipher implements aes128-cbc cipher defined in RFC 4253 section 6.1
++// cbcCipher implements the CBC ciphers defined in RFC 4253 section 6.1, in
++// MAC-then-encrypt mode and, for the *-etm@openssh.com MACs, in the
++// encrypt-then-MAC mode defined in [PROTOCOL], section 1.5.
++//
++//	0               4                prefixLen                   macStart
++//	|               |                |                           |
++//	+---------------+----------------+---------+-----------------+-----------+
++//	| packet_length | padding_length | payload | random padding  |    mac    |
++//	+---------------+----------------+---------+-----------------+-----------+
++//	                |<--------- length = packet_length --------->|< macSize >|
++//	                                           |< paddingLength >|
++//	|<-------------------------- entirePacketSize -------------------------->|
++//
++//	MAC-then-encrypt (encStart = 0)
++//	|<----------------------- encLength ------------------------>|
++//	|<-------------- MAC'd (seqNum || plaintext) --------------->|
++//
++//	encrypt-then-MAC (encStart = 4)
++//	                |<--------------- encLength ---------------->|
++//	|<-------------- MAC'd (seqNum || ciphertext) -------------->|
++//
++// encLength is always a multiple of effectiveBlockSize, and in ETM mode the
++// packet_length field is not part of it. The padding is only trustworthy once
++// the MAC has been verified.
+ type cbcCipher struct {
+ 	mac       hash.Hash
+ 	macSize   uint32
++	etm       bool
+ 	decrypter cipher.BlockMode
+ 	encrypter cipher.BlockMode
+ 
+@@ -431,16 +455,20 @@ type cbcCipher struct {
+ 	oracleCamouflage uint32
+ }
+ 
+-func newCBCCipher(c cipher.Block, key, iv, macKey []byte, algs DirectionAlgorithms) (packetCipher, error) {
++func newCBCCipher(c cipher.Block, _, iv, macKey []byte, algs DirectionAlgorithms) (packetCipher, error) {
++	macMode := macModes[algs.MAC]
++	if macMode == nil {
++		return nil, fmt.Errorf("ssh: unsupported MAC %v", algs.MAC)
++	}
++	mac := macMode.new(macKey)
+ 	cbc := &cbcCipher{
+-		mac:        macModes[algs.MAC].new(macKey),
++		mac:        mac,
++		macSize:    uint32(mac.Size()),
++		etm:        macMode.etm,
+ 		decrypter:  cipher.NewCBCDecrypter(c, iv),
+ 		encrypter:  cipher.NewCBCEncrypter(c, iv),
+ 		packetData: make([]byte, 1024),
+ 	}
+-	if cbc.mac != nil {
+-		cbc.macSize = uint32(cbc.mac.Size())
+-	}
+ 
+ 	return cbc, nil
+ }
+@@ -473,13 +501,6 @@ func newTripleDESCBCCipher(key, iv, macKey []byte, algs DirectionAlgorithms) (pa
+ 	return cbc, nil
+ }
+ 
+-func maxUInt32(a, b int) uint32 {
+-	if a > b {
+-		return uint32(a)
+-	}
+-	return uint32(b)
+-}
+-
+ const (
+ 	cbcMinPacketSizeMultiple = 8
+ 	cbcMinPacketSize         = 16
+@@ -493,25 +514,38 @@ func (e cbcError) Error() string { return string(e) }
+ 
+ func (c *cbcCipher) readCipherPacket(seqNum uint32, r io.Reader) ([]byte, error) {
+ 	p, err := c.readCipherPacketLeaky(seqNum, r)
+-	if err != nil {
+-		if _, ok := err.(cbcError); ok {
+-			// Verification error: read a fixed amount of
+-			// data, to make distinguishing between
+-			// failing MAC and failing length check more
+-			// difficult.
+-			io.CopyN(io.Discard, r, int64(c.oracleCamouflage))
+-		}
++	if _, ok := err.(cbcError); ok {
++		// Verification error: read a fixed amount of
++		// data, to make distinguishing between
++		// failing MAC and failing length check more
++		// difficult.
++		io.CopyN(io.Discard, r, int64(c.oracleCamouflage))
+ 	}
+ 	return p, err
+ }
+ 
+ func (c *cbcCipher) readCipherPacketLeaky(seqNum uint32, r io.Reader) ([]byte, error) {
+ 	blockSize := c.decrypter.BlockSize()
++	// The encrypted portion of a packet is a multiple of the cipher block size
++	// or 8, whichever is larger.
++	effectiveBlockSize := uint32(max(cbcMinPacketSizeMultiple, blockSize))
++	encStart := uint32(0)
++	// A packet is at least 16 bytes, or the cipher block size if larger. This does
++	// not apply to EtM (but the encrypted length still can't be zero).
++	minEncLength := uint32(max(cbcMinPacketSize, blockSize))
++	// For EtM MACs the packet length is transmitted in the clear and is not part
++	// of the encrypted data, which starts after it.
++	if c.etm {
++		encStart = 4
++		minEncLength = effectiveBlockSize
++	}
+ 
+ 	// Read the header, which will include some of the subsequent data in the
+-	// case of block ciphers - this is copied back to the payload later.
+-	// How many bytes of payload/padding will be read with this first read.
+-	firstBlockLength := uint32((prefixLen + blockSize - 1) / blockSize * blockSize)
++	// case of block ciphers - this is copied back to the payload later. The
++	// rounding up to the block size covers at least prefixLen bytes, so the
++	// padding length is always within firstBlock.
++	headerEncLength := prefixLen - encStart
++	firstBlockLength := encStart + (headerEncLength+uint32(blockSize)-1)/uint32(blockSize)*uint32(blockSize)
+ 	firstBlock := c.packetData[:firstBlockLength]
+ 	if _, err := io.ReadFull(r, firstBlock); err != nil {
+ 		return nil, err
+@@ -519,30 +553,49 @@ func (c *cbcCipher) readCipherPacketLeaky(seqNum uint32, r io.Reader) ([]byte, e
+ 
+ 	c.oracleCamouflage = maxPacket + 4 + c.macSize - firstBlockLength
+ 
+-	c.decrypter.CryptBlocks(firstBlock, firstBlock)
+-	length := binary.BigEndian.Uint32(firstBlock[:4])
++	c.mac.Reset()
++	binary.BigEndian.PutUint32(c.seqNumBytes[:], seqNum)
++	c.mac.Write(c.seqNumBytes[:])
++
++	var length uint32
++	if c.etm {
++		// For EtM MACs the MAC is computed over the cleartext packet length
++		// followed by the ciphertext, so it is updated before decrypting.
++		length = binary.BigEndian.Uint32(firstBlock[:encStart])
++		c.mac.Write(firstBlock[:encStart])
++		c.mac.Write(firstBlock[encStart:])
++		c.decrypter.CryptBlocks(firstBlock[encStart:], firstBlock[encStart:])
++	} else {
++		c.decrypter.CryptBlocks(firstBlock, firstBlock)
++		length = binary.BigEndian.Uint32(firstBlock[:4])
++	}
++
+ 	if length > maxPacket {
+ 		return nil, cbcError("ssh: packet too large")
+ 	}
+-	if length+4 < maxUInt32(cbcMinPacketSize, blockSize) {
+-		// The minimum size of a packet is 16 (or the cipher block size, whichever
+-		// is larger) bytes.
++	// Length of the encrypted portion of the packet, which includes the packet
++	// length field only for non-EtM MACs.
++	encLength := 4 + length - encStart
++	if encLength < minEncLength {
+ 		return nil, cbcError("ssh: packet too small")
+ 	}
+-	// The length of the packet (including the length field but not the MAC) must
+-	// be a multiple of the block size or 8, whichever is larger.
+-	if (length+4)%maxUInt32(cbcMinPacketSizeMultiple, blockSize) != 0 {
++	if encLength%effectiveBlockSize != 0 {
+ 		return nil, cbcError("ssh: invalid packet length multiple")
+ 	}
+ 
++	// The padding length is part of the encrypted data. For EtM MACs it is not
++	// acted upon before the MAC is verified, otherwise the CBC padding would
++	// still be usable as an oracle, which is what EtM prevents.
+ 	paddingLength := uint32(firstBlock[4])
+-	if paddingLength < cbcMinPaddingSize || length <= paddingLength+1 {
+-		return nil, cbcError("ssh: invalid packet length")
++	if !c.etm {
++		if paddingLength < cbcMinPaddingSize || length <= paddingLength+1 {
++			return nil, cbcError("ssh: invalid packet length")
++		}
+ 	}
+ 
+-	// Positions within the c.packetData buffer:
+-	macStart := 4 + length
+-	paddingStart := macStart - paddingLength
++	// Positions within the c.packetData buffer: the MAC follows the encrypted
++	// data.
++	macStart := encStart + encLength
+ 
+ 	// Entire packet size, starting before length, ending at end of mac.
+ 	entirePacketSize := macStart + c.macSize
+@@ -564,42 +617,58 @@ func (c *cbcCipher) readCipherPacketLeaky(seqNum uint32, r io.Reader) ([]byte, e
+ 	c.oracleCamouflage -= uint32(n)
+ 
+ 	remainingCrypted := c.packetData[firstBlockLength:macStart]
++	if c.etm {
++		c.mac.Write(remainingCrypted)
++	}
+ 	c.decrypter.CryptBlocks(remainingCrypted, remainingCrypted)
+ 
+-	mac := c.packetData[macStart:]
+-	if c.mac != nil {
+-		c.mac.Reset()
+-		binary.BigEndian.PutUint32(c.seqNumBytes[:], seqNum)
+-		c.mac.Write(c.seqNumBytes[:])
++	if !c.etm {
+ 		c.mac.Write(c.packetData[:macStart])
+-		c.macResult = c.mac.Sum(c.macResult[:0])
+-		if subtle.ConstantTimeCompare(c.macResult, mac) != 1 {
+-			return nil, cbcError("ssh: MAC failure")
++	}
++	c.macResult = c.mac.Sum(c.macResult[:0])
++	if subtle.ConstantTimeCompare(c.macResult, c.packetData[macStart:]) != 1 {
++		return nil, cbcError("ssh: MAC failure")
++	}
++
++	if c.etm {
++		if paddingLength < cbcMinPaddingSize || length <= paddingLength+1 {
++			return nil, cbcError("ssh: invalid packet length")
+ 		}
+ 	}
+ 
+-	return c.packetData[prefixLen:paddingStart], nil
++	return c.packetData[prefixLen : macStart-paddingLength], nil
+ }
+ 
+-func (c *cbcCipher) writeCipherPacket(seqNum uint32, w io.Writer, rand io.Reader, packet []byte) error {
+-	effectiveBlockSize := maxUInt32(cbcMinPacketSizeMultiple, c.encrypter.BlockSize())
+-
+-	// Length of encrypted portion of the packet (header, payload, padding).
+-	// Enforce minimum padding and packet size.
+-	encLength := maxUInt32(prefixLen+len(packet)+cbcMinPaddingSize, cbcMinPacketSize)
++func (c *cbcCipher) writeCipherPacket(seqNum uint32, w io.Writer, rand io.Reader, payload []byte) error {
++	blockSize := c.encrypter.BlockSize()
++	// The encrypted portion of a packet is a multiple of the cipher block size
++	// or 8, whichever is larger.
++	effectiveBlockSize := uint32(max(cbcMinPacketSizeMultiple, blockSize))
++	// For EtM MACs the packet length is transmitted in the clear and is not part
++	// of the encrypted data, which starts after it.
++	encStart := uint32(0)
++	if c.etm {
++		encStart = 4
++	}
++	// Length of the encrypted portion of the packet (header, payload, padding),
++	// enforcing the minimum padding and the minimum packet size of RFC 4253,
++	// Section 6: 16 bytes, or the cipher block size if larger, excluding the
++	// MAC.
++	encLength := uint32(max(prefixLen-int(encStart)+len(payload)+cbcMinPaddingSize, cbcMinPacketSize-int(encStart)))
+ 	// Enforce block size.
+ 	encLength = (encLength + effectiveBlockSize - 1) / effectiveBlockSize * effectiveBlockSize
+-
+-	length := encLength - 4
+-	paddingLength := int(length) - (1 + len(packet))
++	// The packet length field covers the whole packet except the field itself.
++	length := encStart + encLength - 4
++	paddingLength := int(length) - (1 + len(payload))
+ 
+ 	// Overall buffer contains: header, payload, padding, mac.
+ 	// Space for the MAC is reserved in the capacity but not the slice length.
+-	bufferSize := encLength + c.macSize
+-	if uint32(cap(c.packetData)) < bufferSize {
+-		c.packetData = make([]byte, encLength, bufferSize)
++	macStart := encStart + encLength
++	entirePacketSize := macStart + c.macSize
++	if uint32(cap(c.packetData)) < entirePacketSize {
++		c.packetData = make([]byte, macStart, entirePacketSize)
+ 	} else {
+-		c.packetData = c.packetData[:encLength]
++		c.packetData = c.packetData[:macStart]
+ 	}
+ 
+ 	p := c.packetData
+@@ -611,24 +680,29 @@ func (c *cbcCipher) writeCipherPacket(seqNum uint32, w io.Writer, rand io.Reader
+ 
+ 	// Payload.
+ 	p = p[1:]
+-	copy(p, packet)
++	copy(p, payload)
+ 
+ 	// Padding.
+-	p = p[len(packet):]
++	p = p[len(payload):]
+ 	if _, err := io.ReadFull(rand, p); err != nil {
+ 		return err
+ 	}
+ 
+-	if c.mac != nil {
+-		c.mac.Reset()
+-		binary.BigEndian.PutUint32(c.seqNumBytes[:], seqNum)
+-		c.mac.Write(c.seqNumBytes[:])
++	c.mac.Reset()
++	binary.BigEndian.PutUint32(c.seqNumBytes[:], seqNum)
++	c.mac.Write(c.seqNumBytes[:])
++	if c.etm {
++		// For EtM MACs the MAC is computed over the cleartext packet length
++		// followed by the ciphertext.
++		c.mac.Write(c.packetData[:encStart])
++		c.encrypter.CryptBlocks(c.packetData[encStart:], c.packetData[encStart:])
++		c.mac.Write(c.packetData[encStart:])
++	} else {
+ 		c.mac.Write(c.packetData)
+-		// The MAC is now appended into the capacity reserved for it earlier.
+-		c.packetData = c.mac.Sum(c.packetData)
++		c.encrypter.CryptBlocks(c.packetData, c.packetData)
+ 	}
+-
+-	c.encrypter.CryptBlocks(c.packetData[:encLength], c.packetData[:encLength])
++	// The MAC is now appended into the capacity reserved for it earlier.
++	c.packetData = c.mac.Sum(c.packetData)
+ 
+ 	if _, err := w.Write(c.packetData); err != nil {
+ 		return err
+diff --git a/ssh/cipher_test.go b/ssh/cipher_test.go
+index ac6da50..bdaf4f7 100644
+--- a/ssh/cipher_test.go
++++ b/ssh/cipher_test.go
+@@ -7,6 +7,7 @@ package ssh
+ import (
+ 	"bytes"
+ 	"crypto"
++	"crypto/des"
+ 	"crypto/rand"
+ 	"encoding/binary"
+ 	"io"
+@@ -42,6 +43,50 @@ func TestPacketCiphers(t *testing.T) {
+ 	}
+ }
+ 
++// TestCBCEtMMinimalPacket checks that a packet as small as the ones OpenSSH
++// sends is accepted. OpenSSH computes the padding for EtM MACs so that the
++// encrypted portion alone is block aligned, and does not enforce the 16 bytes
++// minimum packet size, so with a 8 bytes block size a single byte payload is
++// sent as a 12 bytes packet.
++func TestCBCEtMMinimalPacket(t *testing.T) {
++	kr := &kexResult{Hash: crypto.SHA1}
++	algs := DirectionAlgorithms{Cipher: InsecureCipherTripleDESCBC, MAC: HMACSHA256ETM, compression: compressionNone}
++	writer, err := newPacketCipher(clientKeys, algs, kr)
++	if err != nil {
++		t.Fatalf("newPacketCipher: %v", err)
++	}
++	reader, err := newPacketCipher(clientKeys, algs, kr)
++	if err != nil {
++		t.Fatalf("newPacketCipher: %v", err)
++	}
++	cbc := writer.(*cbcCipher)
++
++	payload := []byte{msgRequestFailure}
++	// blockSize - (padding length byte + payload) % blockSize
++	paddingLength := des.BlockSize - (1+len(payload))%des.BlockSize
++	length := 1 + len(payload) + paddingLength
++	packet := make([]byte, 4+length)
++	binary.BigEndian.PutUint32(packet, uint32(length))
++	packet[4] = byte(paddingLength)
++	copy(packet[5:], payload)
++	if _, err := io.ReadFull(rand.Reader, packet[5+len(payload):]); err != nil {
++		t.Fatalf("ReadFull: %v", err)
++	}
++	cbc.encrypter.CryptBlocks(packet[4:], packet[4:])
++	cbc.mac.Reset()
++	cbc.mac.Write(make([]byte, 4)) // sequence number 0
++	cbc.mac.Write(packet)
++	packet = cbc.mac.Sum(packet)
++
++	got, err := reader.readCipherPacket(0, bytes.NewReader(packet))
++	if err != nil {
++		t.Fatalf("readCipherPacket: %v", err)
++	}
++	if !bytes.Equal(got, payload) {
++		t.Errorf("got payload %v, want %v", got, payload)
++	}
++}
++
+ func testPacketCipher(t *testing.T, cipher, mac string) {
+ 	kr := &kexResult{Hash: crypto.SHA1}
+ 	algs := DirectionAlgorithms{
+diff --git a/ssh/client_test.go b/ssh/client_test.go
+index d583900..0665e99 100644
+--- a/ssh/client_test.go
++++ b/ssh/client_test.go
+@@ -365,3 +365,69 @@ func TestUnsupportedAlgorithm(t *testing.T) {
+ 		})
+ 	}
+ }
++
++func TestCBCCiphers(t *testing.T) {
++	for _, tt := range []struct {
++		name   string
++		config Config
++	}{
++		{
++			"AES-CBC",
++			Config{
++				Ciphers: []string{InsecureCipherAES128CBC},
++				MACs:    []string{HMACSHA256},
++			},
++		},
++		{
++			"AES-CBC-ETM",
++			Config{
++				Ciphers: []string{InsecureCipherAES128CBC},
++				MACs:    []string{HMACSHA512ETM},
++			},
++		},
++		{
++			"3DES-CBC",
++			Config{
++				Ciphers: []string{InsecureCipherTripleDESCBC},
++				MACs:    []string{HMACSHA1},
++			},
++		},
++		{
++			"3DES-CBC-ETM",
++			Config{
++				Ciphers: []string{InsecureCipherTripleDESCBC},
++				MACs:    []string{HMACSHA256ETM},
++			},
++		},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			c1, c2, err := netPipe()
++			if err != nil {
++				t.Fatalf("netPipe: %v", err)
++			}
++			defer c1.Close()
++			defer c2.Close()
++
++			serverConf := &ServerConfig{
++				Config: tt.config,
++				PasswordCallback: func(conn ConnMetadata, password []byte) (*Permissions, error) {
++					return &Permissions{}, nil
++				},
++			}
++			serverConf.AddHostKey(testSigners["rsa"])
++			go NewServerConn(c1, serverConf)
++
++			clientConf := &ClientConfig{
++				User:   "testuser",
++				Config: tt.config,
++				Auth: []AuthMethod{
++					Password("testpw"),
++				},
++				HostKeyCallback: InsecureIgnoreHostKey(),
++			}
++			if _, _, _, err := NewClientConn(c2, "", clientConf); err != nil {
++				t.Errorf("unexpected error %v", err)
++			}
++		})
++	}
++}
+diff --git a/ssh/common.go b/ssh/common.go
+index aed0fd9..544eb93 100644
+--- a/ssh/common.go
++++ b/ssh/common.go
+@@ -258,6 +258,11 @@ type Algorithms struct {
+ }
+ 
+ func init() {
++	supportedHostKeyAlgos = slices.Concat(supportedHostKeyAlgos, mldsaCertAlgos, mldsaKeyAlgos)
++	defaultHostKeyAlgos = slices.Concat(defaultHostKeyAlgos, mldsaCertAlgos, mldsaKeyAlgos)
++	supportedPubKeyAuthAlgos = slices.Concat(supportedPubKeyAuthAlgos, mldsaKeyAlgos)
++	defaultPubKeyAuthAlgos = slices.Concat(defaultPubKeyAuthAlgos, mldsaKeyAlgos)
++
+ 	if fips140.Enabled() {
+ 		defaultHostKeyAlgos = slices.DeleteFunc(defaultHostKeyAlgos, func(algo string) bool {
+ 			_, err := hashFunc(underlyingAlgo(algo))
+@@ -281,6 +286,10 @@ func hashFunc(format string) (crypto.Hash, error) {
+ 	case KeyAlgoED25519:
+ 		// KeyAlgoED25519 doesn't pre-hash.
+ 		return 0, nil
++	case KeyAlgoMLDSA44, KeyAlgoMLDSA65, KeyAlgoMLDSA87:
++		// ML-DSA doesn't pre-hash. This case is not build tagged, availability
++		// is decided by mldsaKeyAlgos.
++		return 0, nil
+ 	case KeyAlgoRSA, InsecureKeyAlgoDSA:
+ 		if fips140.Enabled() {
+ 			return 0, fmt.Errorf("ssh: hash algorithm for format %q not allowed in FIPS 140 mode", format)
+@@ -354,7 +363,13 @@ func keyFormatForAlgorithm(sigAlgo string) string {
+ 		CertAlgoECDSA521v01,
+ 		CertAlgoSKECDSA256v01,
+ 		CertAlgoED25519v01,
+-		CertAlgoSKED25519v01:
++		CertAlgoSKED25519v01,
++		KeyAlgoMLDSA44,
++		KeyAlgoMLDSA65,
++		KeyAlgoMLDSA87,
++		CertAlgoMLDSA44v01Go,
++		CertAlgoMLDSA65v01Go,
++		CertAlgoMLDSA87v01Go:
+ 		return sigAlgo
+ 	default:
+ 		return ""
+diff --git a/ssh/doc.go b/ssh/doc.go
+index 5b4de9e..39ac133 100644
+--- a/ssh/doc.go
++++ b/ssh/doc.go
+@@ -17,6 +17,7 @@ References:
+ 	[PROTOCOL.certkeys]: http://cvsweb.openbsd.org/cgi-bin/cvsweb/src/usr.bin/ssh/PROTOCOL.certkeys?rev=HEAD
+ 	[SSH-PARAMETERS]:    http://www.iana.org/assignments/ssh-parameters/ssh-parameters.xml#ssh-parameters-1
+ 	[SSH-CERTS]:	https://datatracker.ietf.org/doc/html/draft-miller-ssh-cert-01
++	[SSH-MLDSA]:	https://datatracker.ietf.org/doc/html/draft-sfluhrer-ssh-mldsa-08
+ 	[FIPS 140-3 mode]: https://go.dev/doc/security/fips140
+ 
+ This package does not fall under the stability promise of the Go language itself,
+diff --git a/ssh/keys.go b/ssh/keys.go
+index fbbfb6c..eb05238 100644
+--- a/ssh/keys.go
++++ b/ssh/keys.go
+@@ -51,6 +51,12 @@ const (
+ 	KeyAlgoED25519     = "ssh-ed25519"
+ 	KeyAlgoSKED25519   = "sk-ssh-ed25519@openssh.com"
+ 
++	// KeyAlgoMLDSA44, KeyAlgoMLDSA65 and KeyAlgoMLDSA87 are the ML-DSA
++	// algorithms of [SSH-MLDSA].
++	KeyAlgoMLDSA44 = "ssh-mldsa-44"
++	KeyAlgoMLDSA65 = "ssh-mldsa-65"
++	KeyAlgoMLDSA87 = "ssh-mldsa-87"
++
+ 	// KeyAlgoRSASHA256 and KeyAlgoRSASHA512 are only public key algorithms, not
+ 	// public key formats, so they can't appear as a PublicKey.Type. The
+ 	// corresponding PublicKey.Type is KeyAlgoRSA. See RFC 8332, Section 2.
+@@ -83,7 +89,10 @@ func parsePubKey(in []byte, algo string) (pubKey PublicKey, rest []byte, err err
+ 		return parseED25519(in)
+ 	case KeyAlgoSKED25519:
+ 		return parseSKEd25519(in)
+-	case CertAlgoRSAv01, InsecureCertAlgoDSAv01, CertAlgoECDSA256v01, CertAlgoECDSA384v01, CertAlgoECDSA521v01, CertAlgoSKECDSA256v01, CertAlgoED25519v01, CertAlgoSKED25519v01:
++	case KeyAlgoMLDSA44, KeyAlgoMLDSA65, KeyAlgoMLDSA87:
++		return parseMLDSA(in, algo)
++	case CertAlgoRSAv01, InsecureCertAlgoDSAv01, CertAlgoECDSA256v01, CertAlgoECDSA384v01, CertAlgoECDSA521v01, CertAlgoSKECDSA256v01, CertAlgoED25519v01, CertAlgoSKED25519v01,
++		CertAlgoMLDSA44v01Go, CertAlgoMLDSA65v01Go, CertAlgoMLDSA87v01Go:
+ 		cert, err := parseCert(in, certKeyAlgoNames[algo])
+ 		if err != nil {
+ 			return nil, nil, err
+@@ -98,11 +107,30 @@ func parsePubKey(in []byte, algo string) (pubKey PublicKey, rest []byte, err err
+ 	return nil, nil, fmt.Errorf("ssh: unknown key algorithm: %v", algo)
+ }
+ 
++// trimSpace removes leading and trailing ASCII space and tab.
++func trimSpace(in []byte) []byte {
++	return bytes.Trim(in, " \t")
++}
++
++// asciiFields splits in around each run of ASCII space and tab.
++func asciiFields(in []byte) [][]byte {
++	return bytes.FieldsFunc(in, func(r rune) bool {
++		return r == ' ' || r == '\t'
++	})
++}
++
++// dropCR removes a single trailing carriage return, so that an entry written
++// with CRLF line endings is read like one written with LF endings. A carriage
++// return anywhere else belongs to the field that holds it.
++func dropCR(in []byte) []byte {
++	return bytes.TrimSuffix(in, []byte("\r"))
++}
++
+ // parseAuthorizedKey parses a public key in OpenSSH authorized_keys format
+ // (see sshd(8) manual page) once the options and key type fields have been
+ // removed.
+ func parseAuthorizedKey(in []byte) (out PublicKey, comment string, err error) {
+-	in = bytes.TrimSpace(in)
++	in = trimSpace(in)
+ 
+ 	i := bytes.IndexAny(in, " \t")
+ 	if i == -1 {
+@@ -120,7 +148,7 @@ func parseAuthorizedKey(in []byte) (out PublicKey, comment string, err error) {
+ 	if err != nil {
+ 		return nil, "", err
+ 	}
+-	comment = string(bytes.TrimSpace(in[i:]))
++	comment = string(trimSpace(in[i:]))
+ 	return out, comment, nil
+ }
+ 
+@@ -149,12 +177,9 @@ func ParseKnownHosts(in []byte) (marker string, hosts []string, pubKey PublicKey
+ 			rest = nil
+ 		}
+ 
+-		end = bytes.IndexByte(in, '\r')
+-		if end != -1 {
+-			in = in[:end]
+-		}
++		in = dropCR(in)
+ 
+-		in = bytes.TrimSpace(in)
++		in = trimSpace(in)
+ 		if len(in) == 0 || in[0] == '#' {
+ 			in = rest
+ 			continue
+@@ -168,8 +193,10 @@ func ParseKnownHosts(in []byte) (marker string, hosts []string, pubKey PublicKey
+ 
+ 		// Strip out the beginning of the known_host key.
+ 		// This is either an optional marker or a (set of) hostname(s).
+-		keyFields := bytes.Fields(in)
+-		if len(keyFields) < 3 || len(keyFields) > 5 {
++		// The comment is not delimited, so there is no upper bound on the
++		// number of fields.
++		keyFields := asciiFields(in)
++		if len(keyFields) < 3 {
+ 			return "", nil, nil, "", nil, errors.New("ssh: invalid entry in known_hosts data")
+ 		}
+ 
+@@ -215,12 +242,9 @@ func ParseAuthorizedKey(in []byte) (out PublicKey, comment string, options []str
+ 			rest = nil
+ 		}
+ 
+-		end = bytes.IndexByte(in, '\r')
+-		if end != -1 {
+-			in = in[:end]
+-		}
++		in = dropCR(in)
+ 
+-		in = bytes.TrimSpace(in)
++		in = trimSpace(in)
+ 		if len(in) == 0 || in[0] == '#' {
+ 			in = rest
+ 			continue
+@@ -334,7 +358,8 @@ func MarshalAuthorizedKey(key PublicKey) []byte {
+ }
+ 
+ // MarshalPrivateKey returns a PEM block with the private key serialized in the
+-// OpenSSH format.
++// OpenSSH format. ML-DSA keys are not supported, since no OpenSSH format is
++// defined for them: use [x509.MarshalPKCS8PrivateKey] instead.
+ func MarshalPrivateKey(key crypto.PrivateKey, comment string) (*pem.Block, error) {
+ 	return marshalOpenSSHPrivateKey(key, comment, unencryptedOpenSSHMarshaler)
+ }
+@@ -1173,9 +1198,9 @@ func (k *skEd25519PublicKey) CryptoPublicKey() crypto.PublicKey {
+ }
+ 
+ // NewSignerFromKey takes an *rsa.PrivateKey, *dsa.PrivateKey,
+-// *ecdsa.PrivateKey or any other crypto.Signer and returns a
+-// corresponding Signer instance. ECDSA keys must use P-256, P-384 or
+-// P-521. DSA keys must use parameter size L1024N160.
++// *ecdsa.PrivateKey, *mldsa.PrivateKey, or any other crypto.Signer and returns
++// a corresponding Signer instance. ECDSA keys must use P-256, P-384 or P-521.
++// DSA keys must use parameter size L1024N160.
+ func NewSignerFromKey(key interface{}) (Signer, error) {
+ 	switch key := key.(type) {
+ 	case crypto.Signer:
+@@ -1285,8 +1310,8 @@ func (s *wrappedSigner) SignWithAlgorithm(rand io.Reader, data []byte, algorithm
+ }
+ 
+ // NewPublicKey takes an *rsa.PublicKey, *dsa.PublicKey, *ecdsa.PublicKey,
+-// or ed25519.PublicKey returns a corresponding PublicKey instance.
+-// ECDSA keys must use P-256, P-384 or P-521.
++// ed25519.PublicKey, or an *mldsa.PublicKey, and returns a corresponding
++// PublicKey instance. ECDSA keys must use P-256, P-384 or P-521.
+ func NewPublicKey(key interface{}) (PublicKey, error) {
+ 	switch key := key.(type) {
+ 	case *rsa.PublicKey:
+@@ -1304,7 +1329,13 @@ func NewPublicKey(key interface{}) (PublicKey, error) {
+ 		}
+ 		return ed25519PublicKey(key), nil
+ 	default:
+-		return nil, fmt.Errorf("ssh: unsupported key type %T", key)
++		pub, err := newMLDSAPublicKey(key)
++		if errors.Is(err, errNotMLDSAKey) {
++			return nil, fmt.Errorf("ssh: unsupported key type %T", key)
++		} else if err != nil {
++			return nil, err
++		}
++		return pub, nil
+ 	}
+ }
+ 
+diff --git a/ssh/keys_test.go b/ssh/keys_test.go
+index 12316dc..2b3dbfa 100644
+--- a/ssh/keys_test.go
++++ b/ssh/keys_test.go
+@@ -906,6 +906,45 @@ func TestAuthorizedKeyCertificate(t *testing.T) {
+ 	}
+ }
+ 
++func TestAuthorizedKeyNonASCIIWhitespace(t *testing.T) {
++	pub, pubSerialized := getTestKey()
++
++	// Only ASCII space and tab delimit fields, so a line held together by
++	// any other space character is not a key line.
++	for _, line := range []string{
++		"\u00a0ssh-rsa " + pubSerialized + " user@host",
++		"\vssh-rsa " + pubSerialized + " user@host",
++		"ssh-rsa " + pubSerialized + "\u00a0",
++	} {
++		testAuthorizedKeys(t, []byte(line), []testAuthResult{
++			{nil, nil, "", "", false},
++		})
++	}
++
++	// ASCII space and tab are still trimmed.
++	testAuthorizedKeys(t, []byte(" \tssh-rsa "+pubSerialized+" user@host \t"),
++		[]testAuthResult{
++			{pub, nil, "user@host", "", true},
++		})
++}
++
++func TestAuthorizedKeyCarriageReturn(t *testing.T) {
++	pub, pubSerialized := getTestKey()
++
++	// A trailing carriage return is dropped, so a file with CRLF line
++	// endings is read like one with LF endings.
++	testAuthorizedKeys(t, []byte("ssh-rsa "+pubSerialized+" user@host\r\n"),
++		[]testAuthResult{
++			{pub, nil, "user@host", "", true},
++		})
++
++	// One anywhere else is part of the field that holds it.
++	testAuthorizedKeys(t, []byte("ssh-rsa "+pubSerialized+" com\rment"),
++		[]testAuthResult{
++			{pub, nil, "com\rment", "", true},
++		})
++}
++
+ func TestAuthorizedKeyOptionWithKeyType(t *testing.T) {
+ 	pub, pubSerialized := getTestKey()
+ 	line := "restrict ssh-rsa " + pubSerialized + " user@host"
+@@ -1000,6 +1039,61 @@ var knownHostsParseTests = []struct {
+ 		"localhost ssh-ed25519 {RSAPUB}",
+ 		"key type mismatch",
+ 
++		"", "", nil, "",
++	},
++	{
++		"localhost ssh-rsa {RSAPUB} a comment with several words",
++		"",
++
++		"", "a comment with several words", []string{"localhost"}, "",
++	},
++	{
++		"@cert-authority localhost ssh-rsa {RSAPUB} a comment with several words",
++		"",
++
++		"cert-authority", "a comment with several words", []string{"localhost"}, "",
++	},
++	{
++		// A carriage return is only dropped at the end of the entry.
++		"host\rname ssh-rsa {RSAPUB}",
++		"",
++
++		"", "", []string{"host\rname"}, "",
++	},
++	{
++		"localhost ssh-rsa {RSAPUB} com\rment",
++		"",
++
++		"", "com\rment", []string{"localhost"}, "",
++	},
++	{
++		"local\vhost ssh-rsa {RSAPUB}",
++		"",
++
++		"", "", []string{"local\vhost"}, "",
++	},
++	{
++		"\vlocalhost ssh-rsa {RSAPUB}",
++		"",
++
++		"", "", []string{"\vlocalhost"}, "",
++	},
++	{
++		"\u00a0#localhost ssh-rsa {RSAPUB}",
++		"",
++
++		"", "", []string{"\u00a0#localhost"}, "",
++	},
++	{
++		"localhost ssh-rsa {RSAPUB}\v",
++		"illegal base64 data",
++
++		"", "", nil, "",
++	},
++	{
++		"localhost ssh-rsa \v{RSAPUB}",
++		"illegal base64 data",
++
+ 		"", "", nil, "",
+ 	},
+ }
+diff --git a/ssh/knownhosts/knownhosts.go b/ssh/knownhosts/knownhosts.go
+index 017c696..40de878 100644
+--- a/ssh/knownhosts/knownhosts.go
++++ b/ssh/knownhosts/knownhosts.go
+@@ -554,9 +554,7 @@ func (h *hashedHost) match(a addr) bool {
+ 	return bytes.Equal(hashHost(Normalize(a.String()), h.salt), h.hash)
+ }
+ 
+-// trimSpace removes leading and trailing ASCII whitespace (space and tab). It
+-// is used instead of bytes.TrimSpace to match OpenSSH behavior, which strictly
+-// parses only ASCII space (0x20) and tab (0x09) as whitespace.
++// trimSpace removes leading and trailing ASCII space and tab.
+ func trimSpace(in []byte) []byte {
+ 	return bytes.Trim(in, " \t")
+ }
+diff --git a/ssh/mldsa.go b/ssh/mldsa.go
+new file mode 100644
+index 0000000..09176b6
+--- /dev/null
++++ b/ssh/mldsa.go
+@@ -0,0 +1,133 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build go1.27 && !fips140v1.0
++
++package ssh
++
++import (
++	"crypto"
++	"crypto/mldsa"
++	"errors"
++	"fmt"
++)
++
++// mldsaKeyAlgos are the ML-DSA public key algorithms implemented by this
++// package.
++var mldsaKeyAlgos = []string{
++	KeyAlgoMLDSA44,
++	KeyAlgoMLDSA65,
++	KeyAlgoMLDSA87,
++}
++
++// mldsaCertAlgos are the certificate algorithms for the keys in mldsaKeyAlgos.
++var mldsaCertAlgos = []string{
++	CertAlgoMLDSA44v01Go,
++	CertAlgoMLDSA65v01Go,
++	CertAlgoMLDSA87v01Go,
++}
++
++var errNotMLDSAKey = errors.New("ssh: not an ML-DSA key")
++
++// mldsaParameters returns the ML-DSA parameter set for the given public key
++// algorithm name.
++func mldsaParameters(algo string) (mldsa.Parameters, error) {
++	switch algo {
++	case KeyAlgoMLDSA44:
++		return mldsa.MLDSA44(), nil
++	case KeyAlgoMLDSA65:
++		return mldsa.MLDSA65(), nil
++	case KeyAlgoMLDSA87:
++		return mldsa.MLDSA87(), nil
++	default:
++		return mldsa.Parameters{}, fmt.Errorf("ssh: not an ML-DSA algorithm: %q", algo)
++	}
++}
++
++// mldsaKeyAlgo returns the public key algorithm name for the given ML-DSA
++// parameter set.
++func mldsaKeyAlgo(params mldsa.Parameters) string {
++	switch params {
++	case mldsa.MLDSA44():
++		return KeyAlgoMLDSA44
++	case mldsa.MLDSA65():
++		return KeyAlgoMLDSA65
++	case mldsa.MLDSA87():
++		return KeyAlgoMLDSA87
++	default:
++		panic("ssh: internal error: unknown ML-DSA parameter set: " + params.String())
++	}
++}
++
++// mldsaPublicKey implements PublicKey for the ML-DSA algorithms of [SSH-MLDSA].
++type mldsaPublicKey struct {
++	key *mldsa.PublicKey
++}
++
++func (k *mldsaPublicKey) Type() string {
++	return mldsaKeyAlgo(k.key.Parameters())
++}
++
++func parseMLDSA(in []byte, algo string) (out PublicKey, rest []byte, err error) {
++	params, err := mldsaParameters(algo)
++	if err != nil {
++		return nil, nil, err
++	}
++
++	var w struct {
++		KeyBytes []byte
++		Rest     []byte `ssh:"rest"`
++	}
++
++	if err := Unmarshal(in, &w); err != nil {
++		return nil, nil, err
++	}
++
++	key, err := mldsa.NewPublicKey(params, w.KeyBytes)
++	if err != nil {
++		return nil, nil, fmt.Errorf("ssh: invalid %s public key: %v", params, err)
++	}
++
++	return &mldsaPublicKey{key: key}, w.Rest, nil
++}
++
++func (k *mldsaPublicKey) Marshal() []byte {
++	w := struct {
++		Name     string
++		KeyBytes []byte
++	}{
++		k.Type(),
++		k.key.Bytes(),
++	}
++	return Marshal(&w)
++}
++
++func (k *mldsaPublicKey) Verify(b []byte, sig *Signature) error {
++	if sig.Format != k.Type() {
++		return fmt.Errorf("ssh: signature type %s for key type %s", sig.Format, k.Type())
++	}
++	// nil options select pure ML-DSA with an empty context, as required by
++	// [SSH-MLDSA], Sections 6 and 8.
++	if err := mldsa.Verify(k.key, b, sig.Blob, nil); err != nil {
++		return errors.New("ssh: signature did not verify")
++	}
++
++	return nil
++}
++
++func (k *mldsaPublicKey) CryptoPublicKey() crypto.PublicKey {
++	return k.key
++}
++
++// newMLDSAPublicKey returns a PublicKey wrapping key.
++func newMLDSAPublicKey(key crypto.PublicKey) (PublicKey, error) {
++	k, ok := key.(*mldsa.PublicKey)
++	if !ok {
++		return nil, errNotMLDSAKey
++	}
++	if k == nil || *k == (mldsa.PublicKey{}) {
++		return nil, errors.New("ssh: invalid ML-DSA public key")
++	}
++	return &mldsaPublicKey{key: k}, nil
++}
+diff --git a/ssh/mldsa_test.go b/ssh/mldsa_test.go
+new file mode 100644
+index 0000000..5f275a7
+--- /dev/null
++++ b/ssh/mldsa_test.go
+@@ -0,0 +1,681 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build go1.27 && !fips140v1.0
++
++package ssh
++
++import (
++	"bytes"
++	"crypto/mldsa"
++	"crypto/rand"
++	"crypto/x509"
++	"encoding/binary"
++	"encoding/pem"
++	"errors"
++	"net"
++	"slices"
++	"strings"
++	"testing"
++)
++
++var mldsaAlgorithms = []string{KeyAlgoMLDSA44, KeyAlgoMLDSA65, KeyAlgoMLDSA87}
++
++func mldsaTestKey(t *testing.T, algo string) *mldsa.PrivateKey {
++	t.Helper()
++	params, err := mldsaParameters(algo)
++	if err != nil {
++		t.Fatalf("mldsaParameters(%q): %v", algo, err)
++	}
++	key, err := mldsa.GenerateKey(params)
++	if err != nil {
++		t.Fatalf("GenerateKey(%s): %v", params, err)
++	}
++	return key
++}
++
++func mldsaTestSigner(t *testing.T, algo string) Signer {
++	t.Helper()
++	signer, err := NewSignerFromKey(mldsaTestKey(t, algo))
++	if err != nil {
++		t.Fatalf("NewSignerFromKey(%s): %v", algo, err)
++	}
++	return signer
++}
++
++func TestMLDSAPublicKeyRoundTrip(t *testing.T) {
++	for _, algo := range mldsaAlgorithms {
++		t.Run(algo, func(t *testing.T) {
++			params, err := mldsaParameters(algo)
++			if err != nil {
++				t.Fatal(err)
++			}
++			signer := mldsaTestSigner(t, algo)
++			pub := signer.PublicKey()
++			if pub.Type() != algo {
++				t.Errorf("Type() = %q, want %q", pub.Type(), algo)
++			}
++
++			blob := pub.Marshal()
++			// string algo || string key, as per [SSH-MLDSA], Section 4.
++			if want := 4 + len(algo) + 4 + params.PublicKeySize(); len(blob) != want {
++				t.Errorf("marshaled key is %d bytes, want %d", len(blob), want)
++			}
++
++			parsed, err := ParsePublicKey(blob)
++			if err != nil {
++				t.Fatalf("ParsePublicKey: %v", err)
++			}
++			if parsed.Type() != algo {
++				t.Errorf("parsed Type() = %q, want %q", parsed.Type(), algo)
++			}
++			if !bytes.Equal(parsed.Marshal(), blob) {
++				t.Error("marshaled parsed key differs from the original")
++			}
++
++			authorized := MarshalAuthorizedKey(pub)
++			parsed, _, _, _, err = ParseAuthorizedKey(authorized)
++			if err != nil {
++				t.Fatalf("ParseAuthorizedKey: %v", err)
++			}
++			if !bytes.Equal(parsed.Marshal(), blob) {
++				t.Error("authorized_keys round trip changed the key")
++			}
++
++			cryptoPub, ok := pub.(CryptoPublicKey)
++			if !ok {
++				t.Fatal("public key doesn't implement CryptoPublicKey")
++			}
++			mldsaPub, ok := cryptoPub.CryptoPublicKey().(*mldsa.PublicKey)
++			if !ok {
++				t.Fatalf("CryptoPublicKey returned %T, want *mldsa.PublicKey", cryptoPub.CryptoPublicKey())
++			}
++			// A crypto/mldsa key must round trip back to the same ssh.PublicKey.
++			sshPub, err := NewPublicKey(mldsaPub)
++			if err != nil {
++				t.Fatalf("NewPublicKey: %v", err)
++			}
++			if !bytes.Equal(sshPub.Marshal(), blob) {
++				t.Error("NewPublicKey round trip changed the key")
++			}
++
++			if algos := signer.(MultiAlgorithmSigner).Algorithms(); !slices.Equal(algos, []string{algo}) {
++				t.Errorf("Algorithms() = %v, want [%s]", algos, algo)
++			}
++		})
++	}
++}
++
++func TestMLDSASignAndVerify(t *testing.T) {
++	for _, algo := range mldsaAlgorithms {
++		t.Run(algo, func(t *testing.T) {
++			params, err := mldsaParameters(algo)
++			if err != nil {
++				t.Fatal(err)
++			}
++			signer := mldsaTestSigner(t, algo)
++			data := []byte("sign me")
++
++			sig, err := signer.Sign(rand.Reader, data)
++			if err != nil {
++				t.Fatalf("Sign: %v", err)
++			}
++			if sig.Format != algo {
++				t.Errorf("signature format = %q, want %q", sig.Format, algo)
++			}
++			if len(sig.Blob) != params.SignatureSize() {
++				t.Errorf("signature is %d bytes, want %d", len(sig.Blob), params.SignatureSize())
++			}
++			if err := signer.PublicKey().Verify(data, sig); err != nil {
++				t.Errorf("Verify: %v", err)
++			}
++
++			// The wire format must be verifiable after a full round trip.
++			pub, err := ParsePublicKey(signer.PublicKey().Marshal())
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := pub.Verify(data, sig); err != nil {
++				t.Errorf("Verify after round trip: %v", err)
++			}
++		})
++	}
++}
++
++func TestMLDSAVerifyRejectsBadSignatures(t *testing.T) {
++	const algo = KeyAlgoMLDSA65
++	signer := mldsaTestSigner(t, algo)
++	pub := signer.PublicKey()
++	data := []byte("sign me")
++	sig, err := signer.Sign(rand.Reader, data)
++	if err != nil {
++		t.Fatalf("Sign: %v", err)
++	}
++
++	shortSig := slices.Clone(sig.Blob)[:len(sig.Blob)-1]
++	longSig := append(slices.Clone(sig.Blob), 0)
++
++	// A valid ML-DSA-44 signature must not be accepted by an ML-DSA-65 key.
++	smallerSig, err := mldsaTestSigner(t, KeyAlgoMLDSA44).Sign(rand.Reader, data)
++	if err != nil {
++		t.Fatalf("Sign: %v", err)
++	}
++
++	for _, tt := range []struct {
++		name    string
++		sig     *Signature
++		wantErr string
++	}{
++		{"wrong format", &Signature{Format: KeyAlgoED25519, Blob: sig.Blob}, "signature type"},
++		{"other parameter set format", &Signature{Format: KeyAlgoMLDSA44, Blob: sig.Blob}, "signature type"},
++		{"signature from another parameter set", smallerSig, "signature type"},
++		{"truncated signature", &Signature{Format: algo, Blob: shortSig}, "did not verify"},
++		{"extended signature", &Signature{Format: algo, Blob: longSig}, "did not verify"},
++		{"empty signature", &Signature{Format: algo, Blob: nil}, "did not verify"},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			err := pub.Verify(data, tt.sig)
++			if err == nil {
++				t.Fatal("Verify accepted an invalid signature")
++			}
++			if !strings.Contains(err.Error(), tt.wantErr) {
++				t.Errorf("Verify: %v, want an error containing %q", err, tt.wantErr)
++			}
++		})
++	}
++}
++
++func TestMLDSAParsePublicKeyRejectsInvalid(t *testing.T) {
++	const algo = KeyAlgoMLDSA65
++	params, err := mldsaParameters(algo)
++	if err != nil {
++		t.Fatal(err)
++	}
++	key := mldsaTestKey(t, algo)
++	pub := key.PublicKey().Bytes()
++
++	marshal := func(algo string, key []byte) []byte {
++		return Marshal(struct {
++			Name     string
++			KeyBytes []byte
++		}{algo, key})
++	}
++
++	for _, tt := range []struct {
++		name    string
++		blob    []byte
++		wantErr string
++	}{
++		{"truncated key", marshal(algo, pub[:len(pub)-1]), "invalid ML-DSA"},
++		{"extended key", marshal(algo, append(slices.Clone(pub), 0)), "invalid ML-DSA"},
++		{"empty key", marshal(algo, nil), "invalid ML-DSA"},
++		{"key of another parameter set", marshal(KeyAlgoMLDSA87, pub), "invalid ML-DSA"},
++		{"trailing junk", append(marshal(algo, pub), 'x'), "trailing junk"},
++		{"truncated blob", marshal(algo, pub)[:len(marshal(algo, pub))-1], ""},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			_, err := ParsePublicKey(tt.blob)
++			if err == nil {
++				t.Fatal("ParsePublicKey accepted an invalid key")
++			}
++			if !strings.Contains(err.Error(), tt.wantErr) {
++				t.Errorf("ParsePublicKey: %v, want an error containing %q", err, tt.wantErr)
++			}
++		})
++	}
++
++	// A well-formed key must parse, to be sure the cases above fail for the
++	// right reason.
++	if _, err := ParsePublicKey(marshal(algo, pub)); err != nil {
++		t.Errorf("ParsePublicKey rejected a valid %s key: %v", params, err)
++	}
++}
++
++func TestMLDSAClientServer(t *testing.T) {
++	for _, algo := range []string{KeyAlgoMLDSA65} {
++		t.Run(algo, func(t *testing.T) {
++			hostSigner := mldsaTestSigner(t, algo)
++			clientSigner := mldsaTestSigner(t, algo)
++
++			c1, c2, err := netPipe()
++			if err != nil {
++				t.Fatalf("netPipe: %v", err)
++			}
++			defer c1.Close()
++			defer c2.Close()
++
++			serverConf := &ServerConfig{
++				PublicKeyAuthAlgorithms: []string{algo},
++				PublicKeyCallback: func(conn ConnMetadata, key PublicKey) (*Permissions, error) {
++					if key.Type() != algo {
++						return nil, errors.New("unexpected key type")
++					}
++					if !bytes.Equal(key.Marshal(), clientSigner.PublicKey().Marshal()) {
++						return nil, errors.New("unknown public key")
++					}
++					return nil, nil
++				},
++			}
++			serverConf.AddHostKey(hostSigner)
++			serverErr := make(chan error, 1)
++			go func() {
++				_, _, _, err := NewServerConn(c1, serverConf)
++				serverErr <- err
++			}()
++
++			clientConf := &ClientConfig{
++				User:              "testuser",
++				Auth:              []AuthMethod{PublicKeys(clientSigner)},
++				HostKeyAlgorithms: []string{algo},
++				HostKeyCallback:   FixedHostKey(hostSigner.PublicKey()),
++			}
++			conn, _, _, err := NewClientConn(c2, "", clientConf)
++			if err != nil {
++				t.Fatalf("client handshake: %v (server: %v)", err, <-serverErr)
++			}
++			defer conn.Close()
++			if err := <-serverErr; err != nil {
++				t.Errorf("server handshake: %v", err)
++			}
++		})
++	}
++}
++
++func TestMLDSAInvalidKeyValues(t *testing.T) {
++	for _, tt := range []struct {
++		name string
++		fn   func() error
++	}{
++		{"NewPublicKey zero", func() error {
++			_, err := NewPublicKey(&mldsa.PublicKey{})
++			return err
++		}},
++		{"NewPublicKey nil", func() error {
++			_, err := NewPublicKey((*mldsa.PublicKey)(nil))
++			return err
++		}},
++		{"NewSignerFromKey zero", func() error {
++			_, err := NewSignerFromKey(&mldsa.PrivateKey{})
++			return err
++		}},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			defer func() {
++				if r := recover(); r != nil {
++					t.Fatalf("panicked instead of returning an error: %v", r)
++				}
++			}()
++			if err := tt.fn(); err == nil {
++				t.Error("accepted an invalid ML-DSA key")
++			}
++		})
++	}
++
++	// Keys of other types must still get the generic error, not an ML-DSA one.
++	if _, err := NewPublicKey("not a key"); err == nil || !strings.Contains(err.Error(), "unsupported key type") {
++		t.Errorf("NewPublicKey of an unsupported type: %v", err)
++	}
++	if _, err := MarshalPrivateKey("not a key", "comment"); err == nil || !strings.Contains(err.Error(), "unsupported key type") {
++		t.Errorf("MarshalPrivateKey of an unsupported type: %v", err)
++	}
++	if _, err := MarshalPrivateKey(mldsaTestKey(t, KeyAlgoMLDSA65), "comment"); err == nil ||
++		!strings.Contains(err.Error(), "unsupported key type") {
++		t.Errorf("MarshalPrivateKey of an ML-DSA key: %v", err)
++	}
++}
++
++func TestMLDSADefault(t *testing.T) {
++	// The ML-DSA algorithms are negotiated without any configuration on either
++	// side, but come last, so that adding an ML-DSA host key to a server
++	// doesn't change the key its clients already know.
++	for _, tt := range []struct {
++		name  string
++		algos []string
++		want  []string
++	}{
++		{"supportedHostKeyAlgos", supportedHostKeyAlgos, slices.Concat(mldsaCertAlgos, mldsaKeyAlgos)},
++		{"defaultHostKeyAlgos", defaultHostKeyAlgos, slices.Concat(mldsaCertAlgos, mldsaKeyAlgos)},
++		{"supportedPubKeyAuthAlgos", supportedPubKeyAuthAlgos, mldsaKeyAlgos},
++		{"defaultPubKeyAuthAlgos", defaultPubKeyAuthAlgos, mldsaKeyAlgos},
++	} {
++		if tail := tt.algos[len(tt.algos)-len(tt.want):]; !slices.Equal(tail, tt.want) {
++			t.Errorf("%s ends with %v, want %v", tt.name, tail, tt.want)
++		}
++	}
++
++	t.Run("host key", func(t *testing.T) {
++		c1, c2, err := netPipe()
++		if err != nil {
++			t.Fatalf("netPipe: %v", err)
++		}
++		defer c1.Close()
++		defer c2.Close()
++
++		hostSigner := mldsaTestSigner(t, KeyAlgoMLDSA65)
++		serverConf := &ServerConfig{NoClientAuth: true}
++		serverConf.AddHostKey(hostSigner)
++		go NewServerConn(c1, serverConf)
++
++		var hostKey PublicKey
++		conn, _, _, err := NewClientConn(c2, "", &ClientConfig{
++			User: "testuser",
++			HostKeyCallback: func(_ string, _ net.Addr, key PublicKey) error {
++				hostKey = key
++				return nil
++			},
++		})
++		if err != nil {
++			t.Fatalf("client handshake: %v", err)
++		}
++		defer conn.Close()
++		if hostKey.Type() != KeyAlgoMLDSA65 {
++			t.Errorf("negotiated host key type %q, want %q", hostKey.Type(), KeyAlgoMLDSA65)
++		}
++	})
++
++	t.Run("public key auth", func(t *testing.T) {
++		c1, c2, err := netPipe()
++		if err != nil {
++			t.Fatalf("netPipe: %v", err)
++		}
++		defer c1.Close()
++		defer c2.Close()
++
++		clientSigner := mldsaTestSigner(t, KeyAlgoMLDSA65)
++		serverConf := &ServerConfig{
++			PublicKeyCallback: func(conn ConnMetadata, key PublicKey) (*Permissions, error) {
++				if key.Type() != KeyAlgoMLDSA65 {
++					return nil, errors.New("unexpected key type")
++				}
++				return nil, nil
++			},
++		}
++		serverConf.AddHostKey(testSigners["ed25519"])
++		serverErr := make(chan error, 1)
++		go func() {
++			_, _, _, err := NewServerConn(c1, serverConf)
++			serverErr <- err
++		}()
++
++		conn, _, _, err := NewClientConn(c2, "", &ClientConfig{
++			User:            "testuser",
++			Auth:            []AuthMethod{PublicKeys(clientSigner)},
++			HostKeyCallback: InsecureIgnoreHostKey(),
++		})
++		if err != nil {
++			t.Fatalf("client handshake: %v (server: %v)", err, <-serverErr)
++		}
++		defer conn.Close()
++		if err := <-serverErr; err != nil {
++			t.Errorf("server handshake: %v", err)
++		}
++	})
++}
++func TestMLDSACertificateAuthority(t *testing.T) {
++	authority := mldsaTestSigner(t, KeyAlgoMLDSA65)
++	subject, err := NewSignerFromKey(testPrivateKeys["ed25519"])
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	cert := &Certificate{
++		Key:             subject.PublicKey(),
++		CertType:        UserCert,
++		KeyId:           "testuser",
++		ValidPrincipals: []string{"testuser"},
++		ValidBefore:     CertTimeInfinity,
++	}
++	if err := cert.SignCert(rand.Reader, authority); err != nil {
++		t.Fatalf("SignCert with an ML-DSA authority: %v", err)
++	}
++	if cert.Signature.Format != KeyAlgoMLDSA65 {
++		t.Errorf("certificate signature format = %q, want %q", cert.Signature.Format, KeyAlgoMLDSA65)
++	}
++
++	checker := &CertChecker{IsUserAuthority: func(k PublicKey) bool {
++		return bytes.Equal(k.Marshal(), authority.PublicKey().Marshal())
++	}}
++	if err := checker.CheckCert("testuser", cert); err != nil {
++		t.Errorf("CheckCert: %v", err)
++	}
++
++	// The signature must not verify once the authority's key is tampered with,
++	// so that the check above can't pass vacuously.
++	cert.Signature.Blob[0] ^= 0x01
++	if err := checker.CheckCert("testuser", cert); err == nil {
++		t.Error("CheckCert accepted a certificate with a corrupted signature")
++	}
++}
++
++// The ML-DSA-65 test key of PKIX-SSH, generated with OpenSSL, and its
++// fingerprint as printed by its ssh-keygen.
++const (
++	pkixsshMLDSA65PublicKey   = "ssh-mldsa-65 AAAADHNzaC1tbGRzYS02NQAAB6DNR9/OHkFUyaVjkRhHFvIe7P9Gh80eDe6/G3ruH2LJm6TAqZGLMbveXUQD7qZTuwikM6sgCmfSF1fv1T6/h5OYfZx9+MpPFaTQBQkqlFtZORtL3i6jKVG1WCMbVZPdq5IKH1/TMGl/R1fBVVpRjrQtBI26pewn0qfgVyaxPiDCGVqS2xnWpsk4HluLQfkacLEQ7wtjDVf73kVpSb631o5I6cpuh0JIXUM3Zjtws+5jiqZYiT5ac7SzQX9Ipa5zPXpKG5hEA69S5KzzqyuVAhMoAEJsIoWPRzykB9StQyfG0IfT6yE4FGm1Lj9GXt2zpda30LaFBlbgNQoPyHKjM4NHVi2fFjUOTIzgxNjk6vKDKeJ419Y9IW3SB5hRNulgbwXmKukgqVWfsbk9zN9gZQKmodboRxbbI2emryeK9qshOWgNyzKH/7QHZysyS+E+z09LQYFaZkW1WFcWQ+8GWlKGeHy9hnAM3tn5ERMSB0z2BPIa77Dyn3tcEWkUhYqA/iN4i36qOkMLWiEY3KjSXN+mE7l53jGeIjEJl3IDeJa4U8iHgfCd5jYPKsHSCAEUI+rokAAmp76LgWREE7qf+rAIpfBr1P7tovsuQXWftUsXzsFmkihPBpyEf8pnzkhJEkUKbJvgYnD7k+3ehgGddUcatH5PHENJu5ghcnYQ/cFSYXS0EH2rSFIaWF1tW+cHQC5p9hIhY9u3R0W7LlAvzT/ehn8s++tHFa9djgUkH90X+cceTacu7bgJiICDqws/mjtyY94k0FlFZsxuUZDgbHNVcYAbbIdpBtGYReyrL5asFXs2vzYkuiSt5DL4aQv1a8bOTwUU9/o0K3bh6tQIzDjfRNlhBPWRXJCPXPQSAvxp2f/MEytGTkUYr0ynyNKj+LfbL2hoWQymFYjR5sXNgSOf4rtoxOZkVk8vUjQ6UwcRqBrD5yg9pPr95Nk33qOW/YqmC3604+WiuAPtWKW9dHLJASU6fB+tEzLxZ2TUSoLk8Me4efB3MgSoYrkLpJyVlksOPppjxXbJsnj/3bhxuebrNLYnFNxN12xajbnib7d/qhTvVtG2AhthuFZTdBxjJRQneQroPKrhKmga618vwefITuuu2U8IBAhOk6AcNTlkWvuU7vqmM58yJHcBXsQvuf6r3zrF8LcXR1WA3vUAaUjcAjjtOWm91cXJhR/b5/NrmEyw70B1M8jLbb2A2w/pRieDdct3Sx4JYi+C/gl5qXZ36xONm9Llgy1Scb/T9XL/0JAxzNGhJwL9Rj3Xq3IhjObb4ot9VQAHUnAmWj6Ft9TmMb+6JEj75NsXEc1BjL3sKH2GBSXKi5Ia+uuZNH5yX9Tx9Gbrpa1uZdq+qhQ2oTjQZGeCScKOab9Fqtw/YkerHRbYO4gJRz9yL4bKtJIP/95dYqnHEhMNi5WI4Z599/CoKLd3C0VoBrPNayjC6UdAJhxvIztR3ghm2g6bfmXscQZjlreZv1QKtLj56sf3vhuw8mV2BDAI0XykxMDQH6kO4/RuTPOMbZMLsf9cAD/FB3S/cO25buAkJBYdxZwCU+/xkYJeiXBUWMLKnM20TvnelBA2WVAkSTRi/zVfY5eyyk20ns+I9HioSUZrV0OkC/eCLW2uLIO8AVssDmkjhUMHX54f33lweJfvVMTso4ALm7mP+yJ7Wd3Z2YnLp8CufQQPczOL8FOi+X3zY5JDMj7McBU99Op01AbHg8hk5wox/hoBlcuFhl4QNeTEjR6JjOjOSz1UUQ8jJen1Kyk/n6jx+F1rjRkHxZUlN1tkQZK2XJLpC1Iq0+Mj02eMZ0hue+AORxkQ7IjpQeF27qx1Wub1PXdh7rR8LA3kyJnlMDCdFXCccKj+HgsTzIYIrXFJqOKTyYJ13iDY9EWg4TzeTkfBdYUQVpFuP7Ladqrx3lhHX1XsFgdy2xA+pdA1JdH41s/9+3Offp6n+LnyN1s1I6UfxT0VA1FmveVe8vb+TWX6qndoAQ8wfCCRwnbxW3bRw5qCqmlCxggJ5iYRIPmcGBEouD0n6eX4nnYs/RcNxp35yJW7kTa2kKUc/9v2CT3CiI7vYve57jQxo93v9S1bvkrKNqED6f4R2eCZqsBN4tS5ZNJIWWnapLsK4GXoxCjAw9OjE6xYGWlE7U9N2F+cW5yc15pFLPWYCj6WoXdTQ0bqlXNWp+EfaRqx9F0U7NuZ2FPZhk/SwXvZe02CKDXiBN85EwwF1lEUS7GG9hrpT8xR0NWqGWYvG/YOlDPBhSdiZWGFDD4dpvKQiA/p7vzSz8LXkHBhvvc9mWUjIaXAvuzKkUShZ34lmKTnaWkV7QYBzgum6murXp18SwNq9WG6H5dxNPUW6YyeKlOusUsSELalf7uzIdZrMAELDvEsjHfQMveMx821CKRp0n2B85siykxtJjkc1Sp9Xoti4XkWniWUpLRVpFX4cbd4iRJHUVRf2KVm7kLjcYurgbFnk6w2wqBgiGV+F3Fj940UOPI0kOyfJITTgcyPOZp0mWokU/0pcq85/QjqUsI9jll++LBzWUgmxyvA4MnrHfCV/UaBg7HT14vluLnahQsc1g/Cdpi41aKpmdqAhb4wSzNaAc9cYB4RvQ=="
++	pkixsshMLDSA65Fingerprint = "SHA256:c3jQNlq1/hwElvQy4QnJom72rW3rRoUSU97F0d2tvyw"
++)
++
++func TestMLDSAPKIXSSHPublicKey(t *testing.T) {
++	pub, _, _, _, err := ParseAuthorizedKey([]byte(pkixsshMLDSA65PublicKey))
++	if err != nil {
++		t.Fatalf("ParseAuthorizedKey: %v", err)
++	}
++	if pub.Type() != KeyAlgoMLDSA65 {
++		t.Errorf("Type() = %q, want %q", pub.Type(), KeyAlgoMLDSA65)
++	}
++	if got := string(MarshalAuthorizedKey(pub)); got != pkixsshMLDSA65PublicKey+"\n" {
++		t.Error("MarshalAuthorizedKey differs from the original")
++	}
++	if got := FingerprintSHA256(pub); got != pkixsshMLDSA65Fingerprint {
++		t.Errorf("FingerprintSHA256 = %q, want %q", got, pkixsshMLDSA65Fingerprint)
++	}
++}
++
++func TestMLDSAPKCS8PrivateKey(t *testing.T) {
++	for _, algo := range mldsaAlgorithms {
++		t.Run(algo, func(t *testing.T) {
++			key := mldsaTestKey(t, algo)
++			der, err := x509.MarshalPKCS8PrivateKey(key)
++			if err != nil {
++				t.Fatalf("MarshalPKCS8PrivateKey: %v", err)
++			}
++			pemBytes := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
++
++			raw, err := ParseRawPrivateKey(pemBytes)
++			if err != nil {
++				t.Fatalf("ParseRawPrivateKey: %v", err)
++			}
++			parsed, ok := raw.(*mldsa.PrivateKey)
++			if !ok {
++				t.Fatalf("ParseRawPrivateKey returned %T, want *mldsa.PrivateKey", raw)
++			}
++			if !parsed.Equal(key) {
++				t.Error("parsed private key differs from the original")
++			}
++
++			signer, err := ParsePrivateKey(pemBytes)
++			if err != nil {
++				t.Fatalf("ParsePrivateKey: %v", err)
++			}
++			if signer.PublicKey().Type() != algo {
++				t.Errorf("signer key type = %q, want %q", signer.PublicKey().Type(), algo)
++			}
++			data := []byte("sign me")
++			sig, err := signer.Sign(rand.Reader, data)
++			if err != nil {
++				t.Fatalf("Sign: %v", err)
++			}
++			pub, err := NewPublicKey(key.PublicKey())
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := pub.Verify(data, sig); err != nil {
++				t.Errorf("Verify: %v", err)
++			}
++		})
++	}
++}
++
++func TestMLDSACertificate(t *testing.T) {
++	authority, err := NewSignerFromKey(testPrivateKeys["ed25519"])
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, algo := range mldsaAlgorithms {
++		t.Run(algo, func(t *testing.T) {
++			certAlgo, ok := certificateAlgo(algo)
++			if !ok {
++				t.Fatalf("no certificate algorithm for %s", algo)
++			}
++			if !slices.Contains(mldsaCertAlgos, certAlgo) {
++				t.Errorf("%s is not in mldsaCertAlgos", certAlgo)
++			}
++			if supported := SupportedAlgorithms(); !slices.Contains(supported.HostKeys, certAlgo) ||
++				slices.Contains(supported.PublicKeyAuths, certAlgo) {
++				t.Errorf("%s misplaced in SupportedAlgorithms", certAlgo)
++			}
++			subject := mldsaTestSigner(t, algo)
++			cert := &Certificate{
++				Key:             subject.PublicKey(),
++				CertType:        UserCert,
++				KeyId:           "testuser",
++				ValidPrincipals: []string{"testuser"},
++				ValidBefore:     CertTimeInfinity,
++			}
++			if err := cert.SignCert(rand.Reader, authority); err != nil {
++				t.Fatalf("SignCert: %v", err)
++			}
++			if cert.Type() != certAlgo {
++				t.Errorf("Type() = %q, want %q", cert.Type(), certAlgo)
++			}
++
++			// The public key fields must be the plain key blob without its
++			// name: string name, string nonce, string key, uint64 serial.
++			blob := cert.Marshal()
++			name, rest, _ := parseString(blob)
++			_, rest, _ = parseString(rest)
++			keyBytes, rest, ok := parseString(rest)
++			if !ok {
++				t.Fatal("malformed certificate")
++			}
++			_, plain, _ := parseString(subject.PublicKey().Marshal())
++			wantKey, _, _ := parseString(plain)
++			if string(name) != certAlgo || !bytes.Equal(keyBytes, wantKey) {
++				t.Error("unexpected certificate public key fields")
++			}
++			if len(rest) < 8 || binary.BigEndian.Uint64(rest) != cert.Serial {
++				t.Error("serial number doesn't follow the public key")
++			}
++
++			parsed, err := ParsePublicKey(blob)
++			if err != nil {
++				t.Fatalf("ParsePublicKey: %v", err)
++			}
++			parsedCert, ok := parsed.(*Certificate)
++			if !ok {
++				t.Fatalf("ParsePublicKey returned %T, want *Certificate", parsed)
++			}
++			if parsedCert.Key.Type() != algo || !bytes.Equal(parsedCert.Marshal(), blob) {
++				t.Error("certificate round trip changed the certificate")
++			}
++			authorized := MarshalAuthorizedKey(cert)
++			if parsed, _, _, _, err = ParseAuthorizedKey(authorized); err != nil {
++				t.Fatalf("ParseAuthorizedKey: %v", err)
++			}
++			if !bytes.Equal(parsed.Marshal(), blob) {
++				t.Error("authorized_keys round trip changed the certificate")
++			}
++
++			checker := &CertChecker{IsUserAuthority: func(k PublicKey) bool {
++				return bytes.Equal(k.Marshal(), authority.PublicKey().Marshal())
++			}}
++			if err := checker.CheckCert("testuser", parsedCert); err != nil {
++				t.Errorf("CheckCert: %v", err)
++			}
++
++			certSigner, err := NewCertSigner(cert, subject)
++			if err != nil {
++				t.Fatalf("NewCertSigner: %v", err)
++			}
++			if certSigner.PublicKey().Type() != certAlgo {
++				t.Errorf("cert signer type = %q, want %q", certSigner.PublicKey().Type(), certAlgo)
++			}
++			data := []byte("sign me")
++			sig, err := certSigner.Sign(rand.Reader, data)
++			if err != nil {
++				t.Fatalf("Sign: %v", err)
++			}
++			if sig.Format != algo {
++				t.Errorf("signature format = %q, want %q", sig.Format, algo)
++			}
++			if err := parsedCert.Verify(data, sig); err != nil {
++				t.Errorf("Verify: %v", err)
++			}
++		})
++	}
++}
++
++func TestMLDSACertificateClientServer(t *testing.T) {
++	const algo, certAlgo = KeyAlgoMLDSA65, CertAlgoMLDSA65v01Go
++	authority := mldsaTestSigner(t, algo)
++	isAuthority := func(k PublicKey) bool {
++		return bytes.Equal(k.Marshal(), authority.PublicKey().Marshal())
++	}
++
++	certSigner := func(certType uint32, principal string) Signer {
++		key := mldsaTestSigner(t, algo)
++		cert := &Certificate{
++			Key:             key.PublicKey(),
++			CertType:        certType,
++			ValidPrincipals: []string{principal},
++			ValidBefore:     CertTimeInfinity,
++		}
++		if err := cert.SignCert(rand.Reader, authority); err != nil {
++			t.Fatalf("SignCert: %v", err)
++		}
++		signer, err := NewCertSigner(cert, key)
++		if err != nil {
++			t.Fatalf("NewCertSigner: %v", err)
++		}
++		return signer
++	}
++	hostSigner := certSigner(HostCert, "hostname")
++	userSigner := certSigner(UserCert, "testuser")
++
++	c1, c2, err := netPipe()
++	if err != nil {
++		t.Fatalf("netPipe: %v", err)
++	}
++	defer c1.Close()
++	defer c2.Close()
++
++	checker := &CertChecker{
++		IsUserAuthority: isAuthority,
++		IsHostAuthority: func(k PublicKey, addr string) bool { return isAuthority(k) },
++	}
++	serverConf := &ServerConfig{
++		PublicKeyAuthAlgorithms: []string{algo},
++		PublicKeyCallback:       checker.Authenticate,
++	}
++	serverConf.AddHostKey(hostSigner)
++	serverErr := make(chan error, 1)
++	go func() {
++		_, _, _, err := NewServerConn(c1, serverConf)
++		serverErr <- err
++	}()
++
++	clientConf := &ClientConfig{
++		User:              "testuser",
++		Auth:              []AuthMethod{PublicKeys(userSigner)},
++		HostKeyAlgorithms: []string{certAlgo},
++		HostKeyCallback:   checker.CheckHostKey,
++	}
++	conn, _, _, err := NewClientConn(c2, "hostname:22", clientConf)
++	if err != nil {
++		t.Fatalf("client handshake: %v (server: %v)", err, <-serverErr)
++	}
++	defer conn.Close()
++	if err := <-serverErr; err != nil {
++		t.Errorf("server handshake: %v", err)
++	}
++}
+diff --git a/ssh/mldsa_unsupported.go b/ssh/mldsa_unsupported.go
+new file mode 100644
+index 0000000..9fec354
+--- /dev/null
++++ b/ssh/mldsa_unsupported.go
+@@ -0,0 +1,29 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build !go1.27 || fips140v1.0
++
++package ssh
++
++import (
++	"crypto"
++	"errors"
++	"fmt"
++)
++
++var mldsaKeyAlgos, mldsaCertAlgos []string
++
++var errMLDSAUnsupported = fmt.Errorf("ssh: ML-DSA is not available in this build: %w",
++	errors.ErrUnsupported)
++
++var errNotMLDSAKey = errors.New("ssh: not an ML-DSA key")
++
++func parseMLDSA(in []byte, algo string) (out PublicKey, rest []byte, err error) {
++	return nil, nil, errMLDSAUnsupported
++}
++
++func newMLDSAPublicKey(key crypto.PublicKey) (PublicKey, error) {
++	// In this version of Go, *mldsa.PublicKey does not exist.
++	return nil, errNotMLDSAKey
++}
+diff --git a/ssh/mldsa_unsupported_test.go b/ssh/mldsa_unsupported_test.go
+new file mode 100644
+index 0000000..309da0f
+--- /dev/null
++++ b/ssh/mldsa_unsupported_test.go
+@@ -0,0 +1,102 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++//go:build !go1.27 || fips140v1.0
++
++package ssh
++
++import (
++	"errors"
++	"slices"
++	"strings"
++	"testing"
++)
++
++// The ML-DSA public key sizes, from [SSH-MLDSA], Section 3, spelled out because
++// crypto/mldsa is not available in this build.
++var mldsaPublicKeySizes = map[string]int{
++	KeyAlgoMLDSA44: 1312,
++	KeyAlgoMLDSA65: 1952,
++	KeyAlgoMLDSA87: 2592,
++}
++
++func TestMLDSAUnsupported(t *testing.T) {
++	if len(mldsaKeyAlgos) != 0 || len(mldsaCertAlgos) != 0 {
++		t.Errorf("mldsaKeyAlgos = %v, mldsaCertAlgos = %v, want empty", mldsaKeyAlgos, mldsaCertAlgos)
++	}
++
++	supported := SupportedAlgorithms()
++	insecure := InsecureAlgorithms()
++	for algo := range mldsaPublicKeySizes {
++		t.Run(algo, func(t *testing.T) {
++			certAlgo, ok := certificateAlgo(algo)
++			if !ok {
++				t.Fatalf("no certificate algorithm for %s", algo)
++			}
++			for _, tt := range []struct {
++				name  string
++				algos []string
++			}{
++				{"SupportedAlgorithms.HostKeys", supported.HostKeys},
++				{"SupportedAlgorithms.PublicKeyAuths", supported.PublicKeyAuths},
++				{"InsecureAlgorithms.HostKeys", insecure.HostKeys},
++				{"InsecureAlgorithms.PublicKeyAuths", insecure.PublicKeyAuths},
++				{"defaultHostKeyAlgos", defaultHostKeyAlgos},
++				{"defaultPubKeyAuthAlgos", defaultPubKeyAuthAlgos},
++			} {
++				for _, a := range []string{algo, certAlgo} {
++					if slices.Contains(tt.algos, a) {
++						t.Errorf("%s contains %s, but this build can't use it", tt.name, a)
++					}
++				}
++			}
++
++			keyBytes := make([]byte, mldsaPublicKeySizes[algo])
++			blob := Marshal(struct {
++				Name     string
++				KeyBytes []byte
++			}{algo, keyBytes})
++			if _, err := ParsePublicKey(blob); !errors.Is(err, errors.ErrUnsupported) {
++				t.Errorf("ParsePublicKey: got %v, want %v", err, errors.ErrUnsupported)
++			}
++			certBlob := Marshal(struct {
++				Name     string
++				Nonce    []byte
++				KeyBytes []byte
++			}{certAlgo, make([]byte, 32), keyBytes})
++			if _, err := ParsePublicKey(certBlob); !errors.Is(err, errors.ErrUnsupported) {
++				t.Errorf("ParsePublicKey(certificate): got %v, want %v", err, errors.ErrUnsupported)
++			}
++
++			// Configuring the algorithm must be rejected up front, rather than
++			// failing once a client tries to use it.
++			c1, c2, err := netPipe()
++			if err != nil {
++				t.Fatalf("netPipe: %v", err)
++			}
++			defer c1.Close()
++			defer c2.Close()
++			conf := &ServerConfig{
++				PublicKeyAuthAlgorithms: []string{algo},
++				PublicKeyCallback: func(ConnMetadata, PublicKey) (*Permissions, error) {
++					return nil, nil
++				},
++			}
++			conf.AddHostKey(testSigners["ed25519"])
++			if _, _, _, err := NewServerConn(c1, conf); err == nil ||
++				!strings.Contains(err.Error(), "unsupported public key authentication algorithm") {
++				t.Errorf("NewServerConn: got %v, want an unsupported algorithm error", err)
++			}
++		})
++	}
++}
++
++func TestMLDSAUnsupportedKeyTypes(t *testing.T) {
++	if _, err := NewPublicKey("not a key"); err == nil || !strings.Contains(err.Error(), "unsupported key type") {
++		t.Errorf("NewPublicKey: %v", err)
++	}
++	if _, err := MarshalPrivateKey("not a key", "comment"); err == nil || !strings.Contains(err.Error(), "unsupported key type") {
++		t.Errorf("MarshalPrivateKey: %v", err)
++	}
++}
+diff --git a/ssh/ssh_test.go b/ssh/ssh_test.go
+new file mode 100644
+index 0000000..2225d09
+--- /dev/null
++++ b/ssh/ssh_test.go
+@@ -0,0 +1,58 @@
++// Copyright 2026 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package ssh
++
++import (
++	"io/fs"
++	"os"
++	"regexp"
++	"strings"
++	"testing"
++)
++
++var forbiddenStringsFunctions = map[string]bool{
++	// Functions that use Unicode-aware case folding.
++	"EqualFold":      true,
++	"Title":          true,
++	"ToLower":        true,
++	"ToLowerSpecial": true,
++	"ToTitle":        true,
++	"ToTitleSpecial": true,
++	"ToUpper":        true,
++	"ToUpperSpecial": true,
++
++	// Functions that use Unicode-aware spaces.
++	"Fields":    true,
++	"TrimSpace": true,
++}
++
++func TestNoUnicodeStrings(t *testing.T) {
++	re := regexp.MustCompile(`(strings|bytes)\.([A-Za-z]+)`)
++	if err := fs.WalkDir(os.DirFS("."), ".", func(path string, d fs.DirEntry, err error) error {
++		if err != nil {
++			return err
++		}
++		if d.IsDir() || !strings.HasSuffix(path, ".go") ||
++			strings.HasSuffix(path, "_test.go") {
++			return nil
++		}
++
++		contents, err := os.ReadFile(path)
++		if err != nil {
++			return err
++		}
++		for lineNum, line := range strings.Split(string(contents), "\n") {
++			for _, match := range re.FindAllStringSubmatch(line, -1) {
++				if !forbiddenStringsFunctions[match[2]] {
++					continue
++				}
++				t.Errorf("disallowed call to %s at %s:%d", match[0], path, lineNum+1)
++			}
++		}
++		return nil
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/ssh/test/recording_server_test.go b/ssh/test/recording_server_test.go
+index 898a847..698a625 100644
+--- a/ssh/test/recording_server_test.go
++++ b/ssh/test/recording_server_test.go
+@@ -12,6 +12,7 @@ import (
+ 	"os"
+ 	"os/exec"
+ 	"path/filepath"
++	"slices"
+ 	"strconv"
+ 	"strings"
+ 	"testing"
+@@ -210,6 +211,16 @@ func (test *serverTest) run(t *testing.T, write bool) {
+ 	}
+ }
+ 
++func removeMLDSA(algos []string) []string {
++	return slices.DeleteFunc(algos, func(algo string) bool {
++		switch algo {
++		case ssh.KeyAlgoMLDSA44, ssh.KeyAlgoMLDSA65, ssh.KeyAlgoMLDSA87:
++			return true
++		}
++		return false
++	})
++}
++
+ func recordingsServerConfig() *ssh.ServerConfig {
+ 	config := &ssh.ServerConfig{
+ 		PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+@@ -222,6 +233,11 @@ func recordingsServerConfig() *ssh.ServerConfig {
+ 	if config.KeyExchanges[0] == ssh.KeyExchangeMLKEM768X25519 {
+ 		config.KeyExchanges = config.KeyExchanges[1:]
+ 	}
++	// OpenSSH doesn't implement the ML-DSA algorithms, so don't advertise them
++	// in the ext-info message, which is part of the recorded flows.
++	config.PublicKeyAuthAlgorithms = removeMLDSA(append(
++		ssh.SupportedAlgorithms().PublicKeyAuths,
++		ssh.InsecureAlgorithms().PublicKeyAuths...))
+ 	config.AddHostKey(testSigners["rsa"])
+ 	return config
+ }
+diff --git a/ssh/test/sshcli_test.go b/ssh/test/sshcli_test.go
+index 1bd4381..e800013 100644
+--- a/ssh/test/sshcli_test.go
++++ b/ssh/test/sshcli_test.go
+@@ -250,3 +250,63 @@ func TestSSHCLIControlClientConn(t *testing.T) {
+ 		t.Fatalf("command execution failed, error: %v, command output %q", err, string(out))
+ 	}
+ }
++
++func TestSSHCLICBCEtM(t *testing.T) {
++	if runtime.GOOS == "windows" {
++		t.Skipf("always fails on Windows, see #64403")
++	}
++	sshCLI := sshClient(t)
++	keyFiles := map[string][]byte{
++		"rsa":     testdata.PEMBytes["rsa"],
++		"rsa.pub": ssh.MarshalAuthorizedKey(testPublicKeys["rsa"]),
++	}
++	keyPrivPath := setupSSHCLIKeys(t, keyFiles, "rsa")
++
++	for _, cipher := range []string{ssh.InsecureCipherAES128CBC, ssh.InsecureCipherTripleDESCBC} {
++		for _, mac := range []string{ssh.HMACSHA256ETM, ssh.HMACSHA512ETM} {
++			t.Run(cipher+","+mac, func(t *testing.T) {
++				cmd := testenv.Command(t, sshCLI, "-F", "none", "-Q", "cipher")
++				out, err := cmd.CombinedOutput()
++				if err != nil {
++					t.Fatalf("failed to check if the cipher is supported, error: %v, command output %q", err, string(out))
++				}
++				if !bytes.Contains(out, []byte(cipher)) {
++					t.Skipf("cipher %q is not supported in the installed ssh CLI", cipher)
++				}
++				config := &ssh.ServerConfig{
++					Config: ssh.Config{
++						Ciphers: []string{cipher},
++						MACs:    []string{mac},
++					},
++					PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
++						if conn.User() == "testpubkey" && bytes.Equal(key.Marshal(), testPublicKeys["rsa"].Marshal()) {
++							return nil, nil
++						}
++
++						return nil, fmt.Errorf("pubkey for %q not acceptable", conn.User())
++					},
++				}
++				config.AddHostKey(testSigners["rsa"])
++
++				server, err := newTestServer(config)
++				if err != nil {
++					t.Fatalf("unable to start test server: %v", err)
++				}
++				defer server.Close()
++
++				port, err := server.port()
++				if err != nil {
++					t.Fatalf("unable to get server port: %v", err)
++				}
++
++				cmd = testenv.Command(t, sshCLI, "-F", "none", "-vvv", "-i", keyPrivPath,
++					"-o", "StrictHostKeyChecking=no", "-o", "IdentityAgent=none",
++					"-c", cipher, "-m", mac, "-p", port, "testpubkey@127.0.0.1", "true")
++				out, err = cmd.CombinedOutput()
++				if err != nil {
++					t.Fatalf("connection failed, error: %v, command output %q", err, string(out))
++				}
++			})
++		}
++	}
++}

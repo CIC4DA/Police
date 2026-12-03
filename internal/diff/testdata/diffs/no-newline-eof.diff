@@ -1,0 +1,9 @@
+diff --git a/nonl.txt b/nonl.txt
+index c0d0fb4..f8be7bb 100644
+--- a/nonl.txt
++++ b/nonl.txt
+@@ -1,2 +1,2 @@
+ line1
+-line2
++line2
+\ No newline at end of file

@@ -1,0 +1,13 @@
+diff --git a/renmod.txt b/renamed-mod.txt
+similarity index 75%
+rename from renmod.txt
+rename to renamed-mod.txt
+index d68dd40..a7bc997 100644
+--- a/renmod.txt
++++ b/renamed-mod.txt
+@@ -1,4 +1,4 @@
+ a
+-b
++B
+ c
+ d

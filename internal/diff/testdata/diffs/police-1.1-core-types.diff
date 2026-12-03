@@ -1,0 +1,344 @@
+diff --git a/internal/diff/diff.go b/internal/diff/diff.go
+new file mode 100644
+index 0000000..ca6a586
+--- /dev/null
++++ b/internal/diff/diff.go
+@@ -0,0 +1,94 @@
++// Package diff holds the types for a parsed unified diff: the output of
++// "git diff".
++package diff
++
++import "fmt"
++
++// LineKind says whether a line in a hunk was added, removed or left as it was.
++type LineKind int
++
++// The kind of lines in a hunk
++// LineContext = 0, LineAdded = 1 and LineRemoved = 2
++// LineContext comes first on purpose. A variable you don't set holds its
++// type's zero value, which for LineKind is 0, so an empty Line{} is a context
++// line.
++const (
++	LineContext LineKind = iota
++	LineAdded
++	LineRemoved
++)
++
++// String returns the kind's name: "context", "added" or "removed".
++//
++// Having this method makes LineKind satisfy the fmt.Stringer interface, so
++// fmt.Println and %v print the name instead of a number.
++func (k LineKind) String() string {
++	switch k {
++	case LineContext:
++		return "context"
++	case LineAdded:
++		return "added"
++	case LineRemoved:
++		return "removed"
++	default:
++		// Any other number, e.g. LineKind(7). Print it as a plain int: using
++		// %v with k itself would call this String method again, forever.
++		return fmt.Sprintf("LineKind(%d)", int(k))
++
++	}
++}
++
++// Line is one line of a hunk
++type Line struct {
++	Kind    LineKind
++	Content string // text of the line without its leading "+", "-" or " "
++	OldNum  int    // line number in the old file; 0 for added lines
++	NewNum  int    // line number in the new file; 0 for removed lines
++}
++
++// Hunk is one block of changes. In the diff it starts with a header like
++//
++//	@@ -12,7 +12,9 @@ func handle(w http.ResponseWriter)
++//
++// which means: 7 lines starting at line 12 of the old file became 9 lines
++// starting at line 12 of the new file.
++type Hunk struct {
++	OldStart int    // first line number in the old file
++	OldLines int    // number of lines from the old file
++	NewStart int    // first line number in the new file
++	NewLines int    // number of lines from the new file
++	Section  string //Section is the text after the second "@@", often the function the hunk is in. It may be empty
++	Lines    []Line // Lines in order the diff lists them
++}
++
++// FileDiff is the diff of one file
++type FileDiff struct {
++	OldPath  string // "" when the file is new
++	NewPath  string // "" when the file was deleted
++	IsBinary bool   // IsBinary is true when git only printed "Binary files ... differ". A binary file has no hunks.
++	Hunks    []Hunk
++}
++
++// IsNew reports whether the diff adds the file.
++func (f FileDiff) IsNew() bool {
++	return f.OldPath == "" && f.NewPath != ""
++}
++
++// IsDeleted reports whether the diff deletes the file.
++func (f FileDiff) IsDeleted() bool {
++	return f.OldPath != "" && f.NewPath == ""
++}
++
++// IsRenamed reports whether the diff moves or renames the file.
++func (f FileDiff) IsRenamed() bool {
++	return f.OldPath != "" && f.NewPath != "" && f.OldPath != f.NewPath
++}
++
++// Path returns the name to show for the file: the new path, or the old path
++// if the file was deleted.
++func (f FileDiff) Path() string {
++	if f.NewPath == "" {
++		return f.OldPath
++	}
++	return f.NewPath
++}
+diff --git a/internal/diff/diff_test.go b/internal/diff/diff_test.go
+new file mode 100644
+index 0000000..38bac25
+--- /dev/null
++++ b/internal/diff/diff_test.go
+@@ -0,0 +1,88 @@
++package diff
++
++import "testing"
++
++func TestLineKindString(t *testing.T) {
++	// A short table can leave out the field names: each row lists its values
++	// in the order the struct declares them (kind, then want). Longer tables,
++	// like the one in TestFileDiff, are easier to read with field names.
++	tests := []struct {
++		kind LineKind
++		want string
++	}{
++		{LineContext, "context"},
++		{LineAdded, "added"},
++		{LineRemoved, "removed"},
++
++		// Values without a name: LineKind is an int, so any int converts to
++		// it, and String must still return something useful.
++		{LineKind(42), "LineKind(42)"},
++		{LineKind(-1), "LineKind(-1)"},
++	}
++
++	for _, tt := range tests {
++		// The expected string is unique per row, so it doubles as the
++		// subtest name.
++		t.Run(tt.want, func(t *testing.T) {
++			// "if x := ...; cond" declares x only for this if statement.
++			if got := tt.kind.String(); got != tt.want {
++				t.Errorf("LineKind(%d).String() = %q, want %q", int(tt.kind), got, tt.want)
++			}
++		})
++	}
++}
++
++// TestLineZeroValue checks the promise in LineKind's comment: a Line you
++// don't fill in is a context line.
++func TestLineZeroValue(t *testing.T) {
++	var l Line // every field holds its zero value
++
++	if l.Kind != LineContext {
++		// %v calls String, so a failure prints names, not numbers.
++		t.Errorf("Line{}.Kind = %v, want %v", l.Kind, LineContext)
++	}
++}
++
++func TestFileDiff(t *testing.T) {
++	// The want fields are bools, and a bool you leave out is false (its zero
++	// value). So each row only lists the methods that should return true.
++	tests := []struct {
++		name        string
++		fd          FileDiff
++		wantNew     bool
++		wantDeleted bool
++		wantRenamed bool
++		wantPath    string
++	}{
++		{name: "modified", fd: FileDiff{OldPath: "a.go", NewPath: "a.go"}, wantPath: "a.go"},
++		{name: "new", fd: FileDiff{NewPath: "a.go"}, wantNew: true, wantPath: "a.go"},
++		{name: "deleted", fd: FileDiff{OldPath: "a.go"}, wantDeleted: true, wantPath: "a.go"},
++		{name: "renamed", fd: FileDiff{OldPath: "old.go", NewPath: "new.go"}, wantRenamed: true, wantPath: "new.go"},
++		{name: "moved to another folder", fd: FileDiff{OldPath: "a/x.go", NewPath: "b/x.go"}, wantRenamed: true, wantPath: "b/x.go"},
++
++		// Never produced by a parser, but the methods shouldn't panic or
++		// claim anything about it.
++		{name: "zero value", fd: FileDiff{}, wantPath: ""},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			f := tt.fd
++
++			// t.Errorf, not t.Fatalf: the four checks don't depend on each
++			// other, so one run should report every wrong answer.
++			if got := f.IsNew(); got != tt.wantNew {
++				t.Errorf("IsNew() = %v, want %v", got, tt.wantNew)
++			}
++			if got := f.IsDeleted(); got != tt.wantDeleted {
++				t.Errorf("IsDeleted() = %v, want %v", got, tt.wantDeleted)
++			}
++			if got := f.IsRenamed(); got != tt.wantRenamed {
++				t.Errorf("IsRenamed() = %v, want %v", got, tt.wantRenamed)
++			}
++			if got := f.Path(); got != tt.wantPath {
++				t.Errorf("Path() = %q, want %q", got, tt.wantPath)
++			}
++		})
++	}
++}
+diff --git a/internal/review/example_test.go b/internal/review/example_test.go
+new file mode 100644
+index 0000000..9635982
+--- /dev/null
++++ b/internal/review/example_test.go
+@@ -0,0 +1,67 @@
++// Examples usually live in their own test package, named after the package
++// with "_test" added. It sits in the same folder but is compiled separately,
++// so it can only use exported names, exactly like real users of the package.
++// That's why everything below is written review.Finding, review.SeverityHigh.
++package review_test
++
++import (
++	"encoding/json"
++	"fmt"
++
++	"github.com/CIC4DA/police/internal/review"
++)
++
++// ExampleFinding shows the JSON a Finding turns into.
++//
++// A function named ExampleXxx is an example. "go test" runs it and compares
++// everything it printed with the "// Output:" comment at the end; if they
++// differ, the test fails. The name ties it to what it documents
++// (ExampleFinding goes with the Finding type), and doc sites such as
++// pkg.go.dev show it there.
++func ExampleFinding() {
++	f := review.Finding{
++		File:        "internal/server/handler.go",
++		Line:        42,
++		Severity:    review.SeverityHigh,
++		Category:    "error-handling",
++		Title:       "Error from Close is ignored",
++		Explanation: "If Close fails, the written data may be lost and nobody is told.",
++		Confidence:  0.8,
++	}
++
++	// MarshalIndent is Marshal with line breaks and indentation, which is
++	// easier to read here. Suggestion is empty, so ",omitempty" leaves it out.
++	b, err := json.MarshalIndent(f, "", "  ")
++	if err != nil {
++		fmt.Println("error:", err)
++		return
++	}
++	fmt.Println(string(b))
++
++	// Output:
++	// {
++	//   "file": "internal/server/handler.go",
++	//   "line": 42,
++	//   "severity": "high",
++	//   "category": "error-handling",
++	//   "title": "Error from Close is ignored",
++	//   "explanation": "If Close fails, the written data may be lost and nobody is told.",
++	//   "confidence": 0.8
++	// }
++}
++
++// ExampleSeverity_Valid shows why Valid is needed. The name means "the Valid
++// method of the Severity type".
++func ExampleSeverity_Valid() {
++	// JSON decoding only matches keys to fields. It does not check values:
++	// "critical" goes into Severity without any error.
++	var f review.Finding
++	err := json.Unmarshal([]byte(`{"severity": "critical"}`), &f)
++
++	fmt.Println("error:", err)
++	fmt.Println("valid:", f.Severity.Valid())
++
++	// Output:
++	// error: <nil>
++	// valid: false
++}
+diff --git a/internal/review/finding.go b/internal/review/finding.go
+new file mode 100644
+index 0000000..e2672a0
+--- /dev/null
++++ b/internal/review/finding.go
+@@ -0,0 +1,34 @@
++// Package review turns a diff into review findings.
++package review
++
++// Severity is how serious a finding is.
++type Severity string
++
++// The severities a finding can have, from least to most serious.
++const (
++	SeverityLow    Severity = "low"    // worth knowing; fine to leave as it is
++	SeverityMedium Severity = "medium" // should be fixed, but doesn't block a merge
++	SeverityHigh   Severity = "high"   // a likely bug or security problem; fix before merging
++)
++
++// Valid reports whether s is one of the known severities.
++func (s Severity) Valid() bool {
++	switch s {
++	case SeverityLow, SeverityMedium, SeverityHigh:
++		return true
++	default:
++		return false
++	}
++}
++
++// Finding is one problem the reviewer found in a diff.
++type Finding struct {
++	File        string   `json:"file"`                 // File is the path of the file, as diff.FileDiff.Path returns it.
++	Line        int      `json:"line"`                 // Line is the line number in the new version of the file: the NewNum of an added or context line in the diff.
++	Severity    Severity `json:"severity"`             // Severity says how serious the problem is. Check it with Valid.
++	Category    string   `json:"category"`             // Kind of problem; "bug", "security", "error-handling", etc
++	Title       string   `json:"title"`                // One-line summary of the problem
++	Explanation string   `json:"explanation"`          // What is wrong and why
++	Suggestion  string   `json:"suggestion,omitempty"` // Suggestion is an optional fix
++	Confidence  float64  `json:"confidence"`           // How sure the model is that the problem is real, from 0(guess) to 1(certain)
++}
+diff --git a/internal/review/finding_test.go b/internal/review/finding_test.go
+new file mode 100644
+index 0000000..5b6f4ff
+--- /dev/null
++++ b/internal/review/finding_test.go
+@@ -0,0 +1,31 @@
++package review
++
++import "testing"
++
++func TestSeverityValid(t *testing.T) {
++	tests := []struct {
++		name string
++		sev  Severity
++		want bool
++	}{
++		{name: "low", sev: SeverityLow, want: true},
++		{name: "medium", sev: SeverityMedium, want: true},
++		{name: "high", sev: SeverityHigh, want: true},
++
++		// Things a model might send back. Severity("...") converts a string
++		// to a Severity; the conversion always works, which is why Valid
++		// exists.
++		{name: "empty", sev: Severity(""), want: false},
++		{name: "unknown word", sev: Severity("critical"), want: false},
++		{name: "wrong case", sev: Severity("High"), want: false},
++		{name: "trailing space", sev: Severity("low "), want: false},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			if got := tt.sev.Valid(); got != tt.want {
++				t.Errorf("Severity(%q).Valid() = %v, want %v", tt.sev, got, tt.want)
++			}
++		})
++	}
++}

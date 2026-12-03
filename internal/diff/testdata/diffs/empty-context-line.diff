@@ -1,0 +1,10 @@
+diff --git a/blank.txt b/blank.txt
+index 2e364c9..4ae20a4 100644
+--- a/blank.txt
++++ b/blank.txt
+@@ -1,4 +1,4 @@
+ first
+
+ third
+-fourth
++FOURTH

@@ -1,0 +1,12 @@
+diff --cc a.txt
+index 65548d2,b6c67c2..291236f
+--- a/a.txt
++++ b/a.txt
+@@@ -1,5 -1,5 +1,5 @@@
+  alpha
+- bravo-CHANGED
+ -BRAVO-SIDE
+++MERGED
+  charlie
+  delta
+  echo
