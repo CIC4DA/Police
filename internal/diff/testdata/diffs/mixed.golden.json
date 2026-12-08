@@ -1,0 +1,503 @@
+[
+	{
+		"OldPath": "a.txt",
+		"NewPath": "a.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 5,
+				"NewStart": 1,
+				"NewLines": 5,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "alpha",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "removed",
+						"Content": "bravo",
+						"OldNum": 2,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "bravo-CHANGED",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "context",
+						"Content": "charlie",
+						"OldNum": 3,
+						"NewNum": 3
+					},
+					{
+						"Kind": "context",
+						"Content": "delta",
+						"OldNum": 4,
+						"NewNum": 4
+					},
+					{
+						"Kind": "context",
+						"Content": "echo",
+						"OldNum": 5,
+						"NewNum": 5
+					}
+				]
+			},
+			{
+				"OldStart": 7,
+				"OldLines": 6,
+				"NewStart": 7,
+				"NewLines": 6,
+				"Section": "foxtrot",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "golf",
+						"OldNum": 7,
+						"NewNum": 7
+					},
+					{
+						"Kind": "context",
+						"Content": "hotel",
+						"OldNum": 8,
+						"NewNum": 8
+					},
+					{
+						"Kind": "context",
+						"Content": "india",
+						"OldNum": 9,
+						"NewNum": 9
+					},
+					{
+						"Kind": "removed",
+						"Content": "juliet",
+						"OldNum": 10,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "juliet-CHANGED",
+						"OldNum": 0,
+						"NewNum": 10
+					},
+					{
+						"Kind": "context",
+						"Content": "kilo",
+						"OldNum": 11,
+						"NewNum": 11
+					},
+					{
+						"Kind": "context",
+						"Content": "lima",
+						"OldNum": 12,
+						"NewNum": 12
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "b.txt",
+		"NewPath": "b.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 3,
+				"NewStart": 1,
+				"NewLines": 4,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "one",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "context",
+						"Content": "two",
+						"OldNum": 2,
+						"NewNum": 2
+					},
+					{
+						"Kind": "context",
+						"Content": "three",
+						"OldNum": 3,
+						"NewNum": 3
+					},
+					{
+						"Kind": "added",
+						"Content": "four",
+						"OldNum": 0,
+						"NewNum": 4
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "bin.png",
+		"NewPath": "bin.png",
+		"IsBinary": true,
+		"Hunks": null
+	},
+	{
+		"OldPath": "blank.txt",
+		"NewPath": "blank.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 4,
+				"NewStart": 1,
+				"NewLines": 4,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "first",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "context",
+						"Content": "",
+						"OldNum": 2,
+						"NewNum": 2
+					},
+					{
+						"Kind": "context",
+						"Content": "third",
+						"OldNum": 3,
+						"NewNum": 3
+					},
+					{
+						"Kind": "removed",
+						"Content": "fourth",
+						"OldNum": 4,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "FOURTH",
+						"OldNum": 0,
+						"NewNum": 4
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "café.go",
+		"NewPath": "café.go",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 1,
+				"NewStart": 1,
+				"NewLines": 3,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "package cafe",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "added",
+						"Content": "func Brew() {}",
+						"OldNum": 0,
+						"NewNum": 3
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "crlf.txt",
+		"NewPath": "crlf.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 3,
+				"NewStart": 1,
+				"NewLines": 3,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "win1",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "removed",
+						"Content": "win2",
+						"OldNum": 2,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "win2-CHANGED",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "context",
+						"Content": "win3",
+						"OldNum": 3,
+						"NewNum": 3
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "dashes.txt",
+		"NewPath": "dashes.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 3,
+				"NewStart": 1,
+				"NewLines": 2,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "keep",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "removed",
+						"Content": "-- note",
+						"OldNum": 2,
+						"NewNum": 0
+					},
+					{
+						"Kind": "context",
+						"Content": "tail",
+						"OldNum": 3,
+						"NewNum": 2
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "exec.sh",
+		"NewPath": "exec.sh",
+		"IsBinary": false,
+		"Hunks": null
+	},
+	{
+		"OldPath": "gone.txt",
+		"NewPath": "",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 1,
+				"NewStart": 0,
+				"NewLines": 0,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "removed",
+						"Content": "doomed",
+						"OldNum": 1,
+						"NewNum": 0
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "my file.txt",
+		"NewPath": "my file.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 1,
+				"NewStart": 1,
+				"NewLines": 1,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "removed",
+						"Content": "hello",
+						"OldNum": 1,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "hello there",
+						"OldNum": 0,
+						"NewNum": 1
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "",
+		"NewPath": "new.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 2,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "brand new",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "second line",
+						"OldNum": 0,
+						"NewNum": 2
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "oldname.txt",
+		"NewPath": "newname.txt",
+		"IsBinary": false,
+		"Hunks": null
+	},
+	{
+		"OldPath": "nonl.txt",
+		"NewPath": "nonl.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 2,
+				"NewStart": 1,
+				"NewLines": 2,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "line1",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "removed",
+						"Content": "line2",
+						"OldNum": 2,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "line2",
+						"OldNum": 0,
+						"NewNum": 2
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "oneline.txt",
+		"NewPath": "oneline.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 1,
+				"NewStart": 1,
+				"NewLines": 1,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "removed",
+						"Content": "solo",
+						"OldNum": 1,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "duo",
+						"OldNum": 0,
+						"NewNum": 1
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "renmod.txt",
+		"NewPath": "renamed-mod.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 4,
+				"NewStart": 1,
+				"NewLines": 4,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "a",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "removed",
+						"Content": "b",
+						"OldNum": 2,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "B",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "context",
+						"Content": "c",
+						"OldNum": 3,
+						"NewNum": 3
+					},
+					{
+						"Kind": "context",
+						"Content": "d",
+						"OldNum": 4,
+						"NewNum": 4
+					}
+				]
+			}
+		]
+	}
+]

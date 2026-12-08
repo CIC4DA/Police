@@ -1,0 +1,42 @@
+[
+	{
+		"OldPath": "crlf.txt",
+		"NewPath": "crlf.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 3,
+				"NewStart": 1,
+				"NewLines": 3,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "win1",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "removed",
+						"Content": "win2",
+						"OldNum": 2,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "win2-CHANGED",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "context",
+						"Content": "win3",
+						"OldNum": 3,
+						"NewNum": 3
+					}
+				]
+			}
+		]
+	}
+]

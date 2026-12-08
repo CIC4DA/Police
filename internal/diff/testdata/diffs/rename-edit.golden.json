@@ -1,0 +1,48 @@
+[
+	{
+		"OldPath": "renmod.txt",
+		"NewPath": "renamed-mod.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 4,
+				"NewStart": 1,
+				"NewLines": 4,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "a",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "removed",
+						"Content": "b",
+						"OldNum": 2,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "B",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "context",
+						"Content": "c",
+						"OldNum": 3,
+						"NewNum": 3
+					},
+					{
+						"Kind": "context",
+						"Content": "d",
+						"OldNum": 4,
+						"NewNum": 4
+					}
+				]
+			}
+		]
+	}
+]

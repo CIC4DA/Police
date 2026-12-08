@@ -1,0 +1,1266 @@
+[
+	{
+		"OldPath": "",
+		"NewPath": ".gitattributes",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 2,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "* text=auto eol=lf",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "testdata/** -text",
+						"OldNum": 0,
+						"NewNum": 2
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "",
+		"NewPath": "cmd/police/main.go",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 105,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "package main",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "added",
+						"Content": "import (",
+						"OldNum": 0,
+						"NewNum": 3
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"errors\"",
+						"OldNum": 0,
+						"NewNum": 4
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"flag\"",
+						"OldNum": 0,
+						"NewNum": 5
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"fmt\"",
+						"OldNum": 0,
+						"NewNum": 6
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"io\"",
+						"OldNum": 0,
+						"NewNum": 7
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"os\"",
+						"OldNum": 0,
+						"NewNum": 8
+					},
+					{
+						"Kind": "added",
+						"Content": ")",
+						"OldNum": 0,
+						"NewNum": 9
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 10
+					},
+					{
+						"Kind": "added",
+						"Content": "// var, so that it can be updated later, while build",
+						"OldNum": 0,
+						"NewNum": 11
+					},
+					{
+						"Kind": "added",
+						"Content": "var version = \"dev\"",
+						"OldNum": 0,
+						"NewNum": 12
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 13
+					},
+					{
+						"Kind": "added",
+						"Content": "var errUsage = errors.New(\"invalid usage\")",
+						"OldNum": 0,
+						"NewNum": 14
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 15
+					},
+					{
+						"Kind": "added",
+						"Content": "const usage = `Usage: police <command> [flags]",
+						"OldNum": 0,
+						"NewNum": 16
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 17
+					},
+					{
+						"Kind": "added",
+						"Content": "Commands:",
+						"OldNum": 0,
+						"NewNum": 18
+					},
+					{
+						"Kind": "added",
+						"Content": "\tversion\t\tprint the version",
+						"OldNum": 0,
+						"NewNum": 19
+					},
+					{
+						"Kind": "added",
+						"Content": "\thelp\t\tshow this help",
+						"OldNum": 0,
+						"NewNum": 20
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 21
+					},
+					{
+						"Kind": "added",
+						"Content": "Run \"police <command> -h\" for help on one command.",
+						"OldNum": 0,
+						"NewNum": 22
+					},
+					{
+						"Kind": "added",
+						"Content": "`",
+						"OldNum": 0,
+						"NewNum": 23
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 24
+					},
+					{
+						"Kind": "added",
+						"Content": "// Exit codes, named so main has no magic numbers",
+						"OldNum": 0,
+						"NewNum": 25
+					},
+					{
+						"Kind": "added",
+						"Content": "const (",
+						"OldNum": 0,
+						"NewNum": 26
+					},
+					{
+						"Kind": "added",
+						"Content": "\texitError = 1 // something failed while running",
+						"OldNum": 0,
+						"NewNum": 27
+					},
+					{
+						"Kind": "added",
+						"Content": "\texitUsage = 2 // the command line was wrong",
+						"OldNum": 0,
+						"NewNum": 28
+					},
+					{
+						"Kind": "added",
+						"Content": ")",
+						"OldNum": 0,
+						"NewNum": 29
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 30
+					},
+					{
+						"Kind": "added",
+						"Content": "// Rule for the whole program: run never prints errors and never exits. It",
+						"OldNum": 0,
+						"NewNum": 31
+					},
+					{
+						"Kind": "added",
+						"Content": "// returns them. Main is the one place that prints an error and calls os.Exit.",
+						"OldNum": 0,
+						"NewNum": 32
+					},
+					{
+						"Kind": "added",
+						"Content": "func main() {",
+						"OldNum": 0,
+						"NewNum": 33
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 34
+					},
+					{
+						"Kind": "added",
+						"Content": "\terr := run(os.Args[1:], os.Stdout, os.Stderr)",
+						"OldNum": 0,
+						"NewNum": 35
+					},
+					{
+						"Kind": "added",
+						"Content": "\tif err == nil {",
+						"OldNum": 0,
+						"NewNum": 36
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn // exit code 0",
+						"OldNum": 0,
+						"NewNum": 37
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 38
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 39
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfmt.Fprintf(os.Stderr, \"police: %v\\n\", err)",
+						"OldNum": 0,
+						"NewNum": 40
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 41
+					},
+					{
+						"Kind": "added",
+						"Content": "\tif errors.Is(err, errUsage) {",
+						"OldNum": 0,
+						"NewNum": 42
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tos.Exit(exitUsage)",
+						"OldNum": 0,
+						"NewNum": 43
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 44
+					},
+					{
+						"Kind": "added",
+						"Content": "\tos.Exit(exitError)",
+						"OldNum": 0,
+						"NewNum": 45
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 46
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 47
+					},
+					{
+						"Kind": "added",
+						"Content": "// Nothing here calls fmt.Println, which always prints to the real terminal.",
+						"OldNum": 0,
+						"NewNum": 48
+					},
+					{
+						"Kind": "added",
+						"Content": "func run(args []string, stdout, stderr io.Writer) error {",
+						"OldNum": 0,
+						"NewNum": 49
+					},
+					{
+						"Kind": "added",
+						"Content": "\tif len(args) == 0 {",
+						"OldNum": 0,
+						"NewNum": 50
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tfmt.Fprint(stderr, usage)",
+						"OldNum": 0,
+						"NewNum": 51
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn fmt.Errorf(\"%w: no command given\", errUsage)",
+						"OldNum": 0,
+						"NewNum": 52
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 53
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 54
+					},
+					{
+						"Kind": "added",
+						"Content": "\tcmd, rest := args[0], args[1:]",
+						"OldNum": 0,
+						"NewNum": 55
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 56
+					},
+					{
+						"Kind": "added",
+						"Content": "\tswitch cmd {",
+						"OldNum": 0,
+						"NewNum": 57
+					},
+					{
+						"Kind": "added",
+						"Content": "\tcase \"version\":",
+						"OldNum": 0,
+						"NewNum": 58
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn runVersion(rest, stdout, stderr)",
+						"OldNum": 0,
+						"NewNum": 59
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 60
+					},
+					{
+						"Kind": "added",
+						"Content": "\tcase \"help\", \"-h\", \"-help\", \"--help\":",
+						"OldNum": 0,
+						"NewNum": 61
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// Help was asked for, so it goes to stdout and is not an error",
+						"OldNum": 0,
+						"NewNum": 62
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tfmt.Fprint(stdout, usage)",
+						"OldNum": 0,
+						"NewNum": 63
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn nil",
+						"OldNum": 0,
+						"NewNum": 64
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 65
+					},
+					{
+						"Kind": "added",
+						"Content": "\tdefault:",
+						"OldNum": 0,
+						"NewNum": 66
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// %q prints the value in double quotes, so \"police: invalid usage:\"",
+						"OldNum": 0,
+						"NewNum": 67
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// unknown command \"foo\"\" also makes empty strings and spaces visible.",
+						"OldNum": 0,
+						"NewNum": 68
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn fmt.Errorf(\"%w: unknown command %q\", errUsage, cmd)",
+						"OldNum": 0,
+						"NewNum": 69
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 70
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 71
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 72
+					},
+					{
+						"Kind": "added",
+						"Content": "// implements \"police version\"",
+						"OldNum": 0,
+						"NewNum": 73
+					},
+					{
+						"Kind": "added",
+						"Content": "// It has no flags yet, but it uses a FlagSet anyway: every subcommand gets its own",
+						"OldNum": 0,
+						"NewNum": 74
+					},
+					{
+						"Kind": "added",
+						"Content": "func runVersion(args []string, stdout, stderr io.Writer) error {",
+						"OldNum": 0,
+						"NewNum": 75
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// ContinueOnError makes Parse return errors to us. The default,",
+						"OldNum": 0,
+						"NewNum": 76
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// ExitOnError, would call os.Exit inside the flag package and kill tests.",
+						"OldNum": 0,
+						"NewNum": 77
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfs := flag.NewFlagSet(\"version\", flag.ContinueOnError)",
+						"OldNum": 0,
+						"NewNum": 78
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 79
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// Send the flag package's own messages (help, \"flag provided but not",
+						"OldNum": 0,
+						"NewNum": 80
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// defined\") to our stderr, not straight to the terminal, so tests see them.",
+						"OldNum": 0,
+						"NewNum": 81
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfs.SetOutput(stderr)",
+						"OldNum": 0,
+						"NewNum": 82
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 83
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// Usage is called by the flag package for -h and for flag errors",
+						"OldNum": 0,
+						"NewNum": 84
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfs.Usage = func() {",
+						"OldNum": 0,
+						"NewNum": 85
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tfmt.Fprintln(fs.Output(), \"Usage: police version\")",
+						"OldNum": 0,
+						"NewNum": 86
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tfmt.Fprintln(fs.Output(), \"\")",
+						"OldNum": 0,
+						"NewNum": 87
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tfmt.Fprintln(fs.Output(), \"Prints the version of police.\")",
+						"OldNum": 0,
+						"NewNum": 88
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 89
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 90
+					},
+					{
+						"Kind": "added",
+						"Content": "\tif err := fs.Parse(args); err != nil {",
+						"OldNum": 0,
+						"NewNum": 91
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tif errors.Is(err, flag.ErrHelp) {",
+						"OldNum": 0,
+						"NewNum": 92
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\treturn nil",
+						"OldNum": 0,
+						"NewNum": 93
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t}",
+						"OldNum": 0,
+						"NewNum": 94
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 95
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn errUsage",
+						"OldNum": 0,
+						"NewNum": 96
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 97
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 98
+					},
+					{
+						"Kind": "added",
+						"Content": "\tif fs.NArg() > 0 {",
+						"OldNum": 0,
+						"NewNum": 99
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn fmt.Errorf(\"%w: version takes no arguments, got %q\", errUsage, fs.Args())",
+						"OldNum": 0,
+						"NewNum": 100
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 101
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 102
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfmt.Fprintf(stdout, \"police %s\\n\", version)",
+						"OldNum": 0,
+						"NewNum": 103
+					},
+					{
+						"Kind": "added",
+						"Content": "\treturn nil",
+						"OldNum": 0,
+						"NewNum": 104
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 105
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "",
+		"NewPath": "cmd/police/main_test.go",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 90,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "// Tests live in files ending in _test.go. \"go build\" ignores them;",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "// \"go test\" compiles and runs them.",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "added",
+						"Content": "//",
+						"OldNum": 0,
+						"NewNum": 3
+					},
+					{
+						"Kind": "added",
+						"Content": "// This file is in package main too (not main_test), so it can call the",
+						"OldNum": 0,
+						"NewNum": 4
+					},
+					{
+						"Kind": "added",
+						"Content": "// unexported (lowercase) run function directly.",
+						"OldNum": 0,
+						"NewNum": 5
+					},
+					{
+						"Kind": "added",
+						"Content": "package main",
+						"OldNum": 0,
+						"NewNum": 6
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 7
+					},
+					{
+						"Kind": "added",
+						"Content": "import (",
+						"OldNum": 0,
+						"NewNum": 8
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"bytes\"",
+						"OldNum": 0,
+						"NewNum": 9
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"errors\"",
+						"OldNum": 0,
+						"NewNum": 10
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"strings\"",
+						"OldNum": 0,
+						"NewNum": 11
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"testing\"",
+						"OldNum": 0,
+						"NewNum": 12
+					},
+					{
+						"Kind": "added",
+						"Content": ")",
+						"OldNum": 0,
+						"NewNum": 13
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 14
+					},
+					{
+						"Kind": "added",
+						"Content": "// TestRun is a table-driven test: each row of the tests slice is one case, and",
+						"OldNum": 0,
+						"NewNum": 15
+					},
+					{
+						"Kind": "added",
+						"Content": "// a single loop runs them all. Adding a case is one more row, not another",
+						"OldNum": 0,
+						"NewNum": 16
+					},
+					{
+						"Kind": "added",
+						"Content": "// function. This is the most common test style in Go.",
+						"OldNum": 0,
+						"NewNum": 17
+					},
+					{
+						"Kind": "added",
+						"Content": "//",
+						"OldNum": 0,
+						"NewNum": 18
+					},
+					{
+						"Kind": "added",
+						"Content": "// Any function named TestXxx(t *testing.T) in a _test.go file is a test.",
+						"OldNum": 0,
+						"NewNum": 19
+					},
+					{
+						"Kind": "added",
+						"Content": "func TestRun(t *testing.T) {",
+						"OldNum": 0,
+						"NewNum": 20
+					},
+					{
+						"Kind": "added",
+						"Content": "\ttests := []struct {",
+						"OldNum": 0,
+						"NewNum": 21
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tname          string   // shown in test output; also used to run one case",
+						"OldNum": 0,
+						"NewNum": 22
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\targs          []string // what the user typed after \"police\"",
+						"OldNum": 0,
+						"NewNum": 23
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\twantOut       string   // exact stdout, used when wantOutPrefix is empty",
+						"OldNum": 0,
+						"NewNum": 24
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\twantOutPrefix string   // expected start of stdout, for long text like usage",
+						"OldNum": 0,
+						"NewNum": 25
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\twantUsageErr  bool     // run must return an error wrapping errUsage",
+						"OldNum": 0,
+						"NewNum": 26
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\terrContains   string   // text the error message must contain",
+						"OldNum": 0,
+						"NewNum": 27
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\terrOutHas     string   // text stderr must contain (\"\" checks nothing)",
+						"OldNum": 0,
+						"NewNum": 28
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}{",
+						"OldNum": 0,
+						"NewNum": 29
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// Happy paths.",
+						"OldNum": 0,
+						"NewNum": 30
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"version\", args: []string{\"version\"}, wantOut: \"police dev\\n\"},",
+						"OldNum": 0,
+						"NewNum": 31
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"help\", args: []string{\"help\"}, wantOutPrefix: \"Usage: police\"},",
+						"OldNum": 0,
+						"NewNum": 32
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"short help flag\", args: []string{\"-h\"}, wantOutPrefix: \"Usage: police\"},",
+						"OldNum": 0,
+						"NewNum": 33
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"long help flag\", args: []string{\"--help\"}, wantOutPrefix: \"Usage: police\"},",
+						"OldNum": 0,
+						"NewNum": 34
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"version help\", args: []string{\"version\", \"-h\"}, errOutHas: \"Usage: police version\"},",
+						"OldNum": 0,
+						"NewNum": 35
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 36
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// Usage errors: each must wrap errUsage so main exits with code 2.",
+						"OldNum": 0,
+						"NewNum": 37
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"no args\", args: nil, wantUsageErr: true, errContains: \"invalid usage: no command given\", errOutHas: \"Usage: police\"},",
+						"OldNum": 0,
+						"NewNum": 38
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"unknown command\", args: []string{\"foo\"}, wantUsageErr: true, errContains: `unknown command \"foo\"`},",
+						"OldNum": 0,
+						"NewNum": 39
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"version extra arg\", args: []string{\"version\", \"extra\"}, wantUsageErr: true, errContains: \"takes no arguments\"},",
+						"OldNum": 0,
+						"NewNum": 40
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"version unknown flag\", args: []string{\"version\", \"--bogus\"}, wantUsageErr: true, errOutHas: \"flag provided but not defined\"},",
+						"OldNum": 0,
+						"NewNum": 41
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 42
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 43
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfor _, tt := range tests {",
+						"OldNum": 0,
+						"NewNum": 44
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// t.Run starts a subtest named after the case. Run just one with:",
+						"OldNum": 0,
+						"NewNum": 45
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t//   go test ./cmd/police -run \"TestRun/unknown_command\"",
+						"OldNum": 0,
+						"NewNum": 46
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// (spaces in names become underscores).",
+						"OldNum": 0,
+						"NewNum": 47
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t//",
+						"OldNum": 0,
+						"NewNum": 48
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// Since Go 1.22 each loop iteration gets its own tt, so using it",
+						"OldNum": 0,
+						"NewNum": 49
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// inside this function literal is safe.",
+						"OldNum": 0,
+						"NewNum": 50
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tt.Run(tt.name, func(t *testing.T) {",
+						"OldNum": 0,
+						"NewNum": 51
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// bytes.Buffer satisfies io.Writer, so run can write into it like",
+						"OldNum": 0,
+						"NewNum": 52
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// a terminal, and the test reads back what was written.",
+						"OldNum": 0,
+						"NewNum": 53
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tvar stdout, stderr bytes.Buffer",
+						"OldNum": 0,
+						"NewNum": 54
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\terr := run(tt.args, &stdout, &stderr)",
+						"OldNum": 0,
+						"NewNum": 55
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 56
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// 1. Check the returned error.",
+						"OldNum": 0,
+						"NewNum": 57
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// t.Fatalf stops this subtest at once; use it when carrying on",
+						"OldNum": 0,
+						"NewNum": 58
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// makes no sense (for example err is nil but we call err.Error()).",
+						"OldNum": 0,
+						"NewNum": 59
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tif tt.wantUsageErr {",
+						"OldNum": 0,
+						"NewNum": 60
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tif !errors.Is(err, errUsage) {",
+						"OldNum": 0,
+						"NewNum": 61
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\t\tt.Fatalf(\"err = %v, want an error wrapping errUsage\", err)",
+						"OldNum": 0,
+						"NewNum": 62
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 63
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tif !strings.Contains(err.Error(), tt.errContains) {",
+						"OldNum": 0,
+						"NewNum": 64
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\t\tt.Errorf(\"err = %q, want it to contain %q\", err, tt.errContains)",
+						"OldNum": 0,
+						"NewNum": 65
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 66
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t} else if err != nil {",
+						"OldNum": 0,
+						"NewNum": 67
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tt.Fatalf(\"unexpected error: %v\", err)",
+						"OldNum": 0,
+						"NewNum": 68
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 69
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 70
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// 2. Check stdout. t.Errorf records a failure but keeps going, so",
+						"OldNum": 0,
+						"NewNum": 71
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// one run reports every problem in this case.",
+						"OldNum": 0,
+						"NewNum": 72
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// %q quotes strings, which makes stray newlines and spaces visible.",
+						"OldNum": 0,
+						"NewNum": 73
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tgot := stdout.String()",
+						"OldNum": 0,
+						"NewNum": 74
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tif tt.wantOutPrefix != \"\" {",
+						"OldNum": 0,
+						"NewNum": 75
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tif !strings.HasPrefix(got, tt.wantOutPrefix) {",
+						"OldNum": 0,
+						"NewNum": 76
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\t\tt.Errorf(\"stdout = %q, want prefix %q\", got, tt.wantOutPrefix)",
+						"OldNum": 0,
+						"NewNum": 77
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 78
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t} else if got != tt.wantOut {",
+						"OldNum": 0,
+						"NewNum": 79
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tt.Errorf(\"stdout = %q, want %q\", got, tt.wantOut)",
+						"OldNum": 0,
+						"NewNum": 80
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 81
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 82
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// 3. Check stderr. strings.Contains(s, \"\") is always true, so an",
+						"OldNum": 0,
+						"NewNum": 83
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// empty errOutHas checks nothing.",
+						"OldNum": 0,
+						"NewNum": 84
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tif !strings.Contains(stderr.String(), tt.errOutHas) {",
+						"OldNum": 0,
+						"NewNum": 85
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tt.Errorf(\"stderr = %q, want it to contain %q\", stderr.String(), tt.errOutHas)",
+						"OldNum": 0,
+						"NewNum": 86
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 87
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t})",
+						"OldNum": 0,
+						"NewNum": 88
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 89
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 90
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "",
+		"NewPath": "go.mod",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 3,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "module github.com/CIC4DA/police",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "added",
+						"Content": "go 1.26.5",
+						"OldNum": 0,
+						"NewNum": 3
+					}
+				]
+			}
+		]
+	}
+]

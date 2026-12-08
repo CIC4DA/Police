@@ -1,5 +1,5 @@
-// Package diff holds the types for a parsed unified diff: the output of
-// "git diff".
+// Package diff parses a unified diff, the output of "git diff", into files,
+// hunks and lines, and gives every line its number in the old and new file.
 package diff
 
 import "fmt"
@@ -7,15 +7,13 @@ import "fmt"
 // LineKind says whether a line in a hunk was added, removed or left as it was.
 type LineKind int
 
-// The kind of lines in a hunk
-// LineContext = 0, LineAdded = 1 and LineRemoved = 2
-// LineContext comes first on purpose. A variable you don't set holds its
-// type's zero value, which for LineKind is 0, so an empty Line{} is a context
-// line.
+// The three kinds of line, numbered 0, 1 and 2 by iota. LineContext comes
+// first on purpose. A variable you don't set holds its type's zero value,
+// which for LineKind is 0, so an empty Line{} is a context line.
 const (
-	LineContext LineKind = iota
-	LineAdded
-	LineRemoved
+	LineContext LineKind = iota // in both files; " " in the diff
+	LineAdded                   // only in the new file; "+" in the diff
+	LineRemoved                 // only in the old file; "-" in the diff
 )
 
 // String returns the kind's name: "context", "added" or "removed".
@@ -34,14 +32,13 @@ func (k LineKind) String() string {
 		// Any other number, e.g. LineKind(7). Print it as a plain int: using
 		// %v with k itself would call this String method again, forever.
 		return fmt.Sprintf("LineKind(%d)", int(k))
-
 	}
 }
 
-// Line is one line of a hunk
+// Line is one line of a hunk.
 type Line struct {
 	Kind    LineKind
-	Content string // text of the line without its leading "+", "-" or " "
+	Content string // the text, without the leading "+", "-" or " " and without the line ending
 	OldNum  int    // line number in the old file; 0 for added lines
 	NewNum  int    // line number in the new file; 0 for removed lines
 }
@@ -57,16 +54,17 @@ type Hunk struct {
 	OldLines int    // number of lines from the old file
 	NewStart int    // first line number in the new file
 	NewLines int    // number of lines from the new file
-	Section  string // Section is the text after the second "@@", often the function the hunk is in. It may be empty
-	Lines    []Line // Lines in order the diff lists them
+	Section  string // text after the second "@@", often the enclosing function; may be ""
+	Lines    []Line // in the order the diff lists them
 }
 
-// FileDiff is the diff of one file
+// FileDiff is the diff of one file. Its paths are as they are in the
+// repository: git's "a/" and "b/" prefixes and any quoting are removed.
 type FileDiff struct {
 	OldPath  string // "" when the file is new
 	NewPath  string // "" when the file was deleted
-	IsBinary bool   // IsBinary is true when git only printed "Binary files ... differ". A binary file has no hunks.
-	Hunks    []Hunk
+	IsBinary bool   // git only printed "Binary files ... differ"
+	Hunks    []Hunk // none for a binary file, a pure rename, a mode-only change or an empty file
 }
 
 // IsNew reports whether the diff adds the file.
@@ -94,7 +92,8 @@ func (f FileDiff) Path() string {
 }
 
 // MarshalText makes LineKind encode as its name, so a Line marshals to
-// {"Kind":"added",...} instead of {"Kind":1,...}.
+// {"Kind":"added",...} instead of {"Kind":1,...}. A LineKind other than the
+// three constants is an error.
 func (k LineKind) MarshalText() ([]byte, error) {
 	switch k {
 	case LineContext, LineAdded, LineRemoved:
@@ -104,7 +103,9 @@ func (k LineKind) MarshalText() ([]byte, error) {
 	}
 }
 
-// UnmarshalText is the other half, so a golden file can be read back in.
+// UnmarshalText is the reverse of MarshalText: it turns "context", "added"
+// or "removed" back into a LineKind, so JSON such as a golden file decodes.
+// Any other text is an error.
 func (k *LineKind) UnmarshalText(text []byte) error {
 	switch string(text) {
 	case "context":

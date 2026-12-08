@@ -1,0 +1,48 @@
+[
+	{
+		"OldPath": "blank.txt",
+		"NewPath": "blank.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 4,
+				"NewStart": 1,
+				"NewLines": 4,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "first",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "context",
+						"Content": "",
+						"OldNum": 2,
+						"NewNum": 2
+					},
+					{
+						"Kind": "context",
+						"Content": "third",
+						"OldNum": 3,
+						"NewNum": 3
+					},
+					{
+						"Kind": "removed",
+						"Content": "fourth",
+						"OldNum": 4,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "FOURTH",
+						"OldNum": 0,
+						"NewNum": 4
+					}
+				]
+			}
+		]
+	}
+]

@@ -1,0 +1,36 @@
+[
+	{
+		"OldPath": "nonl.txt",
+		"NewPath": "nonl.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 2,
+				"NewStart": 1,
+				"NewLines": 2,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "line1",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "removed",
+						"Content": "line2",
+						"OldNum": 2,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "line2",
+						"OldNum": 0,
+						"NewNum": 2
+					}
+				]
+			}
+		]
+	}
+]

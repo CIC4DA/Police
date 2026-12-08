@@ -1,0 +1,36 @@
+[
+	{
+		"OldPath": "café.go",
+		"NewPath": "café.go",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 1,
+				"NewStart": 1,
+				"NewLines": 3,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "package cafe",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "added",
+						"Content": "func Brew() {}",
+						"OldNum": 0,
+						"NewNum": 3
+					}
+				]
+			}
+		]
+	}
+]

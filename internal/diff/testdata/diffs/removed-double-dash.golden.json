@@ -1,0 +1,36 @@
+[
+	{
+		"OldPath": "dashes.txt",
+		"NewPath": "dashes.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 3,
+				"NewStart": 1,
+				"NewLines": 2,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "context",
+						"Content": "keep",
+						"OldNum": 1,
+						"NewNum": 1
+					},
+					{
+						"Kind": "removed",
+						"Content": "-- note",
+						"OldNum": 2,
+						"NewNum": 0
+					},
+					{
+						"Kind": "context",
+						"Content": "tail",
+						"OldNum": 3,
+						"NewNum": 2
+					}
+				]
+			}
+		]
+	}
+]

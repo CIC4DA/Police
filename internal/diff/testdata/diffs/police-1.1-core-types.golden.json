@@ -1,0 +1,1966 @@
+[
+	{
+		"OldPath": "",
+		"NewPath": "internal/diff/diff.go",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 94,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "// Package diff holds the types for a parsed unified diff: the output of",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "// \"git diff\".",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "added",
+						"Content": "package diff",
+						"OldNum": 0,
+						"NewNum": 3
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 4
+					},
+					{
+						"Kind": "added",
+						"Content": "import \"fmt\"",
+						"OldNum": 0,
+						"NewNum": 5
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 6
+					},
+					{
+						"Kind": "added",
+						"Content": "// LineKind says whether a line in a hunk was added, removed or left as it was.",
+						"OldNum": 0,
+						"NewNum": 7
+					},
+					{
+						"Kind": "added",
+						"Content": "type LineKind int",
+						"OldNum": 0,
+						"NewNum": 8
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 9
+					},
+					{
+						"Kind": "added",
+						"Content": "// The kind of lines in a hunk",
+						"OldNum": 0,
+						"NewNum": 10
+					},
+					{
+						"Kind": "added",
+						"Content": "// LineContext = 0, LineAdded = 1 and LineRemoved = 2",
+						"OldNum": 0,
+						"NewNum": 11
+					},
+					{
+						"Kind": "added",
+						"Content": "// LineContext comes first on purpose. A variable you don't set holds its",
+						"OldNum": 0,
+						"NewNum": 12
+					},
+					{
+						"Kind": "added",
+						"Content": "// type's zero value, which for LineKind is 0, so an empty Line{} is a context",
+						"OldNum": 0,
+						"NewNum": 13
+					},
+					{
+						"Kind": "added",
+						"Content": "// line.",
+						"OldNum": 0,
+						"NewNum": 14
+					},
+					{
+						"Kind": "added",
+						"Content": "const (",
+						"OldNum": 0,
+						"NewNum": 15
+					},
+					{
+						"Kind": "added",
+						"Content": "\tLineContext LineKind = iota",
+						"OldNum": 0,
+						"NewNum": 16
+					},
+					{
+						"Kind": "added",
+						"Content": "\tLineAdded",
+						"OldNum": 0,
+						"NewNum": 17
+					},
+					{
+						"Kind": "added",
+						"Content": "\tLineRemoved",
+						"OldNum": 0,
+						"NewNum": 18
+					},
+					{
+						"Kind": "added",
+						"Content": ")",
+						"OldNum": 0,
+						"NewNum": 19
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 20
+					},
+					{
+						"Kind": "added",
+						"Content": "// String returns the kind's name: \"context\", \"added\" or \"removed\".",
+						"OldNum": 0,
+						"NewNum": 21
+					},
+					{
+						"Kind": "added",
+						"Content": "//",
+						"OldNum": 0,
+						"NewNum": 22
+					},
+					{
+						"Kind": "added",
+						"Content": "// Having this method makes LineKind satisfy the fmt.Stringer interface, so",
+						"OldNum": 0,
+						"NewNum": 23
+					},
+					{
+						"Kind": "added",
+						"Content": "// fmt.Println and %v print the name instead of a number.",
+						"OldNum": 0,
+						"NewNum": 24
+					},
+					{
+						"Kind": "added",
+						"Content": "func (k LineKind) String() string {",
+						"OldNum": 0,
+						"NewNum": 25
+					},
+					{
+						"Kind": "added",
+						"Content": "\tswitch k {",
+						"OldNum": 0,
+						"NewNum": 26
+					},
+					{
+						"Kind": "added",
+						"Content": "\tcase LineContext:",
+						"OldNum": 0,
+						"NewNum": 27
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn \"context\"",
+						"OldNum": 0,
+						"NewNum": 28
+					},
+					{
+						"Kind": "added",
+						"Content": "\tcase LineAdded:",
+						"OldNum": 0,
+						"NewNum": 29
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn \"added\"",
+						"OldNum": 0,
+						"NewNum": 30
+					},
+					{
+						"Kind": "added",
+						"Content": "\tcase LineRemoved:",
+						"OldNum": 0,
+						"NewNum": 31
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn \"removed\"",
+						"OldNum": 0,
+						"NewNum": 32
+					},
+					{
+						"Kind": "added",
+						"Content": "\tdefault:",
+						"OldNum": 0,
+						"NewNum": 33
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// Any other number, e.g. LineKind(7). Print it as a plain int: using",
+						"OldNum": 0,
+						"NewNum": 34
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// %v with k itself would call this String method again, forever.",
+						"OldNum": 0,
+						"NewNum": 35
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn fmt.Sprintf(\"LineKind(%d)\", int(k))",
+						"OldNum": 0,
+						"NewNum": 36
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 37
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 38
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 39
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 40
+					},
+					{
+						"Kind": "added",
+						"Content": "// Line is one line of a hunk",
+						"OldNum": 0,
+						"NewNum": 41
+					},
+					{
+						"Kind": "added",
+						"Content": "type Line struct {",
+						"OldNum": 0,
+						"NewNum": 42
+					},
+					{
+						"Kind": "added",
+						"Content": "\tKind    LineKind",
+						"OldNum": 0,
+						"NewNum": 43
+					},
+					{
+						"Kind": "added",
+						"Content": "\tContent string // text of the line without its leading \"+\", \"-\" or \" \"",
+						"OldNum": 0,
+						"NewNum": 44
+					},
+					{
+						"Kind": "added",
+						"Content": "\tOldNum  int    // line number in the old file; 0 for added lines",
+						"OldNum": 0,
+						"NewNum": 45
+					},
+					{
+						"Kind": "added",
+						"Content": "\tNewNum  int    // line number in the new file; 0 for removed lines",
+						"OldNum": 0,
+						"NewNum": 46
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 47
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 48
+					},
+					{
+						"Kind": "added",
+						"Content": "// Hunk is one block of changes. In the diff it starts with a header like",
+						"OldNum": 0,
+						"NewNum": 49
+					},
+					{
+						"Kind": "added",
+						"Content": "//",
+						"OldNum": 0,
+						"NewNum": 50
+					},
+					{
+						"Kind": "added",
+						"Content": "//\t@@ -12,7 +12,9 @@ func handle(w http.ResponseWriter)",
+						"OldNum": 0,
+						"NewNum": 51
+					},
+					{
+						"Kind": "added",
+						"Content": "//",
+						"OldNum": 0,
+						"NewNum": 52
+					},
+					{
+						"Kind": "added",
+						"Content": "// which means: 7 lines starting at line 12 of the old file became 9 lines",
+						"OldNum": 0,
+						"NewNum": 53
+					},
+					{
+						"Kind": "added",
+						"Content": "// starting at line 12 of the new file.",
+						"OldNum": 0,
+						"NewNum": 54
+					},
+					{
+						"Kind": "added",
+						"Content": "type Hunk struct {",
+						"OldNum": 0,
+						"NewNum": 55
+					},
+					{
+						"Kind": "added",
+						"Content": "\tOldStart int    // first line number in the old file",
+						"OldNum": 0,
+						"NewNum": 56
+					},
+					{
+						"Kind": "added",
+						"Content": "\tOldLines int    // number of lines from the old file",
+						"OldNum": 0,
+						"NewNum": 57
+					},
+					{
+						"Kind": "added",
+						"Content": "\tNewStart int    // first line number in the new file",
+						"OldNum": 0,
+						"NewNum": 58
+					},
+					{
+						"Kind": "added",
+						"Content": "\tNewLines int    // number of lines from the new file",
+						"OldNum": 0,
+						"NewNum": 59
+					},
+					{
+						"Kind": "added",
+						"Content": "\tSection  string //Section is the text after the second \"@@\", often the function the hunk is in. It may be empty",
+						"OldNum": 0,
+						"NewNum": 60
+					},
+					{
+						"Kind": "added",
+						"Content": "\tLines    []Line // Lines in order the diff lists them",
+						"OldNum": 0,
+						"NewNum": 61
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 62
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 63
+					},
+					{
+						"Kind": "added",
+						"Content": "// FileDiff is the diff of one file",
+						"OldNum": 0,
+						"NewNum": 64
+					},
+					{
+						"Kind": "added",
+						"Content": "type FileDiff struct {",
+						"OldNum": 0,
+						"NewNum": 65
+					},
+					{
+						"Kind": "added",
+						"Content": "\tOldPath  string // \"\" when the file is new",
+						"OldNum": 0,
+						"NewNum": 66
+					},
+					{
+						"Kind": "added",
+						"Content": "\tNewPath  string // \"\" when the file was deleted",
+						"OldNum": 0,
+						"NewNum": 67
+					},
+					{
+						"Kind": "added",
+						"Content": "\tIsBinary bool   // IsBinary is true when git only printed \"Binary files ... differ\". A binary file has no hunks.",
+						"OldNum": 0,
+						"NewNum": 68
+					},
+					{
+						"Kind": "added",
+						"Content": "\tHunks    []Hunk",
+						"OldNum": 0,
+						"NewNum": 69
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 70
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 71
+					},
+					{
+						"Kind": "added",
+						"Content": "// IsNew reports whether the diff adds the file.",
+						"OldNum": 0,
+						"NewNum": 72
+					},
+					{
+						"Kind": "added",
+						"Content": "func (f FileDiff) IsNew() bool {",
+						"OldNum": 0,
+						"NewNum": 73
+					},
+					{
+						"Kind": "added",
+						"Content": "\treturn f.OldPath == \"\" && f.NewPath != \"\"",
+						"OldNum": 0,
+						"NewNum": 74
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 75
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 76
+					},
+					{
+						"Kind": "added",
+						"Content": "// IsDeleted reports whether the diff deletes the file.",
+						"OldNum": 0,
+						"NewNum": 77
+					},
+					{
+						"Kind": "added",
+						"Content": "func (f FileDiff) IsDeleted() bool {",
+						"OldNum": 0,
+						"NewNum": 78
+					},
+					{
+						"Kind": "added",
+						"Content": "\treturn f.OldPath != \"\" && f.NewPath == \"\"",
+						"OldNum": 0,
+						"NewNum": 79
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 80
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 81
+					},
+					{
+						"Kind": "added",
+						"Content": "// IsRenamed reports whether the diff moves or renames the file.",
+						"OldNum": 0,
+						"NewNum": 82
+					},
+					{
+						"Kind": "added",
+						"Content": "func (f FileDiff) IsRenamed() bool {",
+						"OldNum": 0,
+						"NewNum": 83
+					},
+					{
+						"Kind": "added",
+						"Content": "\treturn f.OldPath != \"\" && f.NewPath != \"\" && f.OldPath != f.NewPath",
+						"OldNum": 0,
+						"NewNum": 84
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 85
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 86
+					},
+					{
+						"Kind": "added",
+						"Content": "// Path returns the name to show for the file: the new path, or the old path",
+						"OldNum": 0,
+						"NewNum": 87
+					},
+					{
+						"Kind": "added",
+						"Content": "// if the file was deleted.",
+						"OldNum": 0,
+						"NewNum": 88
+					},
+					{
+						"Kind": "added",
+						"Content": "func (f FileDiff) Path() string {",
+						"OldNum": 0,
+						"NewNum": 89
+					},
+					{
+						"Kind": "added",
+						"Content": "\tif f.NewPath == \"\" {",
+						"OldNum": 0,
+						"NewNum": 90
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn f.OldPath",
+						"OldNum": 0,
+						"NewNum": 91
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 92
+					},
+					{
+						"Kind": "added",
+						"Content": "\treturn f.NewPath",
+						"OldNum": 0,
+						"NewNum": 93
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 94
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "",
+		"NewPath": "internal/diff/diff_test.go",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 88,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "package diff",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "added",
+						"Content": "import \"testing\"",
+						"OldNum": 0,
+						"NewNum": 3
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 4
+					},
+					{
+						"Kind": "added",
+						"Content": "func TestLineKindString(t *testing.T) {",
+						"OldNum": 0,
+						"NewNum": 5
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// A short table can leave out the field names: each row lists its values",
+						"OldNum": 0,
+						"NewNum": 6
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// in the order the struct declares them (kind, then want). Longer tables,",
+						"OldNum": 0,
+						"NewNum": 7
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// like the one in TestFileDiff, are easier to read with field names.",
+						"OldNum": 0,
+						"NewNum": 8
+					},
+					{
+						"Kind": "added",
+						"Content": "\ttests := []struct {",
+						"OldNum": 0,
+						"NewNum": 9
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tkind LineKind",
+						"OldNum": 0,
+						"NewNum": 10
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\twant string",
+						"OldNum": 0,
+						"NewNum": 11
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}{",
+						"OldNum": 0,
+						"NewNum": 12
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{LineContext, \"context\"},",
+						"OldNum": 0,
+						"NewNum": 13
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{LineAdded, \"added\"},",
+						"OldNum": 0,
+						"NewNum": 14
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{LineRemoved, \"removed\"},",
+						"OldNum": 0,
+						"NewNum": 15
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 16
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// Values without a name: LineKind is an int, so any int converts to",
+						"OldNum": 0,
+						"NewNum": 17
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// it, and String must still return something useful.",
+						"OldNum": 0,
+						"NewNum": 18
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{LineKind(42), \"LineKind(42)\"},",
+						"OldNum": 0,
+						"NewNum": 19
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{LineKind(-1), \"LineKind(-1)\"},",
+						"OldNum": 0,
+						"NewNum": 20
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 21
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 22
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfor _, tt := range tests {",
+						"OldNum": 0,
+						"NewNum": 23
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// The expected string is unique per row, so it doubles as the",
+						"OldNum": 0,
+						"NewNum": 24
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// subtest name.",
+						"OldNum": 0,
+						"NewNum": 25
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tt.Run(tt.want, func(t *testing.T) {",
+						"OldNum": 0,
+						"NewNum": 26
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// \"if x := ...; cond\" declares x only for this if statement.",
+						"OldNum": 0,
+						"NewNum": 27
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tif got := tt.kind.String(); got != tt.want {",
+						"OldNum": 0,
+						"NewNum": 28
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tt.Errorf(\"LineKind(%d).String() = %q, want %q\", int(tt.kind), got, tt.want)",
+						"OldNum": 0,
+						"NewNum": 29
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 30
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t})",
+						"OldNum": 0,
+						"NewNum": 31
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 32
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 33
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 34
+					},
+					{
+						"Kind": "added",
+						"Content": "// TestLineZeroValue checks the promise in LineKind's comment: a Line you",
+						"OldNum": 0,
+						"NewNum": 35
+					},
+					{
+						"Kind": "added",
+						"Content": "// don't fill in is a context line.",
+						"OldNum": 0,
+						"NewNum": 36
+					},
+					{
+						"Kind": "added",
+						"Content": "func TestLineZeroValue(t *testing.T) {",
+						"OldNum": 0,
+						"NewNum": 37
+					},
+					{
+						"Kind": "added",
+						"Content": "\tvar l Line // every field holds its zero value",
+						"OldNum": 0,
+						"NewNum": 38
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 39
+					},
+					{
+						"Kind": "added",
+						"Content": "\tif l.Kind != LineContext {",
+						"OldNum": 0,
+						"NewNum": 40
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// %v calls String, so a failure prints names, not numbers.",
+						"OldNum": 0,
+						"NewNum": 41
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tt.Errorf(\"Line{}.Kind = %v, want %v\", l.Kind, LineContext)",
+						"OldNum": 0,
+						"NewNum": 42
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 43
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 44
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 45
+					},
+					{
+						"Kind": "added",
+						"Content": "func TestFileDiff(t *testing.T) {",
+						"OldNum": 0,
+						"NewNum": 46
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// The want fields are bools, and a bool you leave out is false (its zero",
+						"OldNum": 0,
+						"NewNum": 47
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// value). So each row only lists the methods that should return true.",
+						"OldNum": 0,
+						"NewNum": 48
+					},
+					{
+						"Kind": "added",
+						"Content": "\ttests := []struct {",
+						"OldNum": 0,
+						"NewNum": 49
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tname        string",
+						"OldNum": 0,
+						"NewNum": 50
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tfd          FileDiff",
+						"OldNum": 0,
+						"NewNum": 51
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\twantNew     bool",
+						"OldNum": 0,
+						"NewNum": 52
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\twantDeleted bool",
+						"OldNum": 0,
+						"NewNum": 53
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\twantRenamed bool",
+						"OldNum": 0,
+						"NewNum": 54
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\twantPath    string",
+						"OldNum": 0,
+						"NewNum": 55
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}{",
+						"OldNum": 0,
+						"NewNum": 56
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"modified\", fd: FileDiff{OldPath: \"a.go\", NewPath: \"a.go\"}, wantPath: \"a.go\"},",
+						"OldNum": 0,
+						"NewNum": 57
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"new\", fd: FileDiff{NewPath: \"a.go\"}, wantNew: true, wantPath: \"a.go\"},",
+						"OldNum": 0,
+						"NewNum": 58
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"deleted\", fd: FileDiff{OldPath: \"a.go\"}, wantDeleted: true, wantPath: \"a.go\"},",
+						"OldNum": 0,
+						"NewNum": 59
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"renamed\", fd: FileDiff{OldPath: \"old.go\", NewPath: \"new.go\"}, wantRenamed: true, wantPath: \"new.go\"},",
+						"OldNum": 0,
+						"NewNum": 60
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"moved to another folder\", fd: FileDiff{OldPath: \"a/x.go\", NewPath: \"b/x.go\"}, wantRenamed: true, wantPath: \"b/x.go\"},",
+						"OldNum": 0,
+						"NewNum": 61
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 62
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// Never produced by a parser, but the methods shouldn't panic or",
+						"OldNum": 0,
+						"NewNum": 63
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// claim anything about it.",
+						"OldNum": 0,
+						"NewNum": 64
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"zero value\", fd: FileDiff{}, wantPath: \"\"},",
+						"OldNum": 0,
+						"NewNum": 65
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 66
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 67
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfor _, tt := range tests {",
+						"OldNum": 0,
+						"NewNum": 68
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tt.Run(tt.name, func(t *testing.T) {",
+						"OldNum": 0,
+						"NewNum": 69
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tf := tt.fd",
+						"OldNum": 0,
+						"NewNum": 70
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 71
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// t.Errorf, not t.Fatalf: the four checks don't depend on each",
+						"OldNum": 0,
+						"NewNum": 72
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t// other, so one run should report every wrong answer.",
+						"OldNum": 0,
+						"NewNum": 73
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tif got := f.IsNew(); got != tt.wantNew {",
+						"OldNum": 0,
+						"NewNum": 74
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tt.Errorf(\"IsNew() = %v, want %v\", got, tt.wantNew)",
+						"OldNum": 0,
+						"NewNum": 75
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 76
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tif got := f.IsDeleted(); got != tt.wantDeleted {",
+						"OldNum": 0,
+						"NewNum": 77
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tt.Errorf(\"IsDeleted() = %v, want %v\", got, tt.wantDeleted)",
+						"OldNum": 0,
+						"NewNum": 78
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 79
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tif got := f.IsRenamed(); got != tt.wantRenamed {",
+						"OldNum": 0,
+						"NewNum": 80
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tt.Errorf(\"IsRenamed() = %v, want %v\", got, tt.wantRenamed)",
+						"OldNum": 0,
+						"NewNum": 81
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 82
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tif got := f.Path(); got != tt.wantPath {",
+						"OldNum": 0,
+						"NewNum": 83
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tt.Errorf(\"Path() = %q, want %q\", got, tt.wantPath)",
+						"OldNum": 0,
+						"NewNum": 84
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 85
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t})",
+						"OldNum": 0,
+						"NewNum": 86
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 87
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 88
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "",
+		"NewPath": "internal/review/example_test.go",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 67,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "// Examples usually live in their own test package, named after the package",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "// with \"_test\" added. It sits in the same folder but is compiled separately,",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "added",
+						"Content": "// so it can only use exported names, exactly like real users of the package.",
+						"OldNum": 0,
+						"NewNum": 3
+					},
+					{
+						"Kind": "added",
+						"Content": "// That's why everything below is written review.Finding, review.SeverityHigh.",
+						"OldNum": 0,
+						"NewNum": 4
+					},
+					{
+						"Kind": "added",
+						"Content": "package review_test",
+						"OldNum": 0,
+						"NewNum": 5
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 6
+					},
+					{
+						"Kind": "added",
+						"Content": "import (",
+						"OldNum": 0,
+						"NewNum": 7
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"encoding/json\"",
+						"OldNum": 0,
+						"NewNum": 8
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"fmt\"",
+						"OldNum": 0,
+						"NewNum": 9
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 10
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\"github.com/CIC4DA/police/internal/review\"",
+						"OldNum": 0,
+						"NewNum": 11
+					},
+					{
+						"Kind": "added",
+						"Content": ")",
+						"OldNum": 0,
+						"NewNum": 12
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 13
+					},
+					{
+						"Kind": "added",
+						"Content": "// ExampleFinding shows the JSON a Finding turns into.",
+						"OldNum": 0,
+						"NewNum": 14
+					},
+					{
+						"Kind": "added",
+						"Content": "//",
+						"OldNum": 0,
+						"NewNum": 15
+					},
+					{
+						"Kind": "added",
+						"Content": "// A function named ExampleXxx is an example. \"go test\" runs it and compares",
+						"OldNum": 0,
+						"NewNum": 16
+					},
+					{
+						"Kind": "added",
+						"Content": "// everything it printed with the \"// Output:\" comment at the end; if they",
+						"OldNum": 0,
+						"NewNum": 17
+					},
+					{
+						"Kind": "added",
+						"Content": "// differ, the test fails. The name ties it to what it documents",
+						"OldNum": 0,
+						"NewNum": 18
+					},
+					{
+						"Kind": "added",
+						"Content": "// (ExampleFinding goes with the Finding type), and doc sites such as",
+						"OldNum": 0,
+						"NewNum": 19
+					},
+					{
+						"Kind": "added",
+						"Content": "// pkg.go.dev show it there.",
+						"OldNum": 0,
+						"NewNum": 20
+					},
+					{
+						"Kind": "added",
+						"Content": "func ExampleFinding() {",
+						"OldNum": 0,
+						"NewNum": 21
+					},
+					{
+						"Kind": "added",
+						"Content": "\tf := review.Finding{",
+						"OldNum": 0,
+						"NewNum": 22
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tFile:        \"internal/server/handler.go\",",
+						"OldNum": 0,
+						"NewNum": 23
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tLine:        42,",
+						"OldNum": 0,
+						"NewNum": 24
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tSeverity:    review.SeverityHigh,",
+						"OldNum": 0,
+						"NewNum": 25
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tCategory:    \"error-handling\",",
+						"OldNum": 0,
+						"NewNum": 26
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tTitle:       \"Error from Close is ignored\",",
+						"OldNum": 0,
+						"NewNum": 27
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tExplanation: \"If Close fails, the written data may be lost and nobody is told.\",",
+						"OldNum": 0,
+						"NewNum": 28
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tConfidence:  0.8,",
+						"OldNum": 0,
+						"NewNum": 29
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 30
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 31
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// MarshalIndent is Marshal with line breaks and indentation, which is",
+						"OldNum": 0,
+						"NewNum": 32
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// easier to read here. Suggestion is empty, so \",omitempty\" leaves it out.",
+						"OldNum": 0,
+						"NewNum": 33
+					},
+					{
+						"Kind": "added",
+						"Content": "\tb, err := json.MarshalIndent(f, \"\", \"  \")",
+						"OldNum": 0,
+						"NewNum": 34
+					},
+					{
+						"Kind": "added",
+						"Content": "\tif err != nil {",
+						"OldNum": 0,
+						"NewNum": 35
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tfmt.Println(\"error:\", err)",
+						"OldNum": 0,
+						"NewNum": 36
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn",
+						"OldNum": 0,
+						"NewNum": 37
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 38
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfmt.Println(string(b))",
+						"OldNum": 0,
+						"NewNum": 39
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 40
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// Output:",
+						"OldNum": 0,
+						"NewNum": 41
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// {",
+						"OldNum": 0,
+						"NewNum": 42
+					},
+					{
+						"Kind": "added",
+						"Content": "\t//   \"file\": \"internal/server/handler.go\",",
+						"OldNum": 0,
+						"NewNum": 43
+					},
+					{
+						"Kind": "added",
+						"Content": "\t//   \"line\": 42,",
+						"OldNum": 0,
+						"NewNum": 44
+					},
+					{
+						"Kind": "added",
+						"Content": "\t//   \"severity\": \"high\",",
+						"OldNum": 0,
+						"NewNum": 45
+					},
+					{
+						"Kind": "added",
+						"Content": "\t//   \"category\": \"error-handling\",",
+						"OldNum": 0,
+						"NewNum": 46
+					},
+					{
+						"Kind": "added",
+						"Content": "\t//   \"title\": \"Error from Close is ignored\",",
+						"OldNum": 0,
+						"NewNum": 47
+					},
+					{
+						"Kind": "added",
+						"Content": "\t//   \"explanation\": \"If Close fails, the written data may be lost and nobody is told.\",",
+						"OldNum": 0,
+						"NewNum": 48
+					},
+					{
+						"Kind": "added",
+						"Content": "\t//   \"confidence\": 0.8",
+						"OldNum": 0,
+						"NewNum": 49
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// }",
+						"OldNum": 0,
+						"NewNum": 50
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 51
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 52
+					},
+					{
+						"Kind": "added",
+						"Content": "// ExampleSeverity_Valid shows why Valid is needed. The name means \"the Valid",
+						"OldNum": 0,
+						"NewNum": 53
+					},
+					{
+						"Kind": "added",
+						"Content": "// method of the Severity type\".",
+						"OldNum": 0,
+						"NewNum": 54
+					},
+					{
+						"Kind": "added",
+						"Content": "func ExampleSeverity_Valid() {",
+						"OldNum": 0,
+						"NewNum": 55
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// JSON decoding only matches keys to fields. It does not check values:",
+						"OldNum": 0,
+						"NewNum": 56
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// \"critical\" goes into Severity without any error.",
+						"OldNum": 0,
+						"NewNum": 57
+					},
+					{
+						"Kind": "added",
+						"Content": "\tvar f review.Finding",
+						"OldNum": 0,
+						"NewNum": 58
+					},
+					{
+						"Kind": "added",
+						"Content": "\terr := json.Unmarshal([]byte(`{\"severity\": \"critical\"}`), &f)",
+						"OldNum": 0,
+						"NewNum": 59
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 60
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfmt.Println(\"error:\", err)",
+						"OldNum": 0,
+						"NewNum": 61
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfmt.Println(\"valid:\", f.Severity.Valid())",
+						"OldNum": 0,
+						"NewNum": 62
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 63
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// Output:",
+						"OldNum": 0,
+						"NewNum": 64
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// error: <nil>",
+						"OldNum": 0,
+						"NewNum": 65
+					},
+					{
+						"Kind": "added",
+						"Content": "\t// valid: false",
+						"OldNum": 0,
+						"NewNum": 66
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 67
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "",
+		"NewPath": "internal/review/finding.go",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 34,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "// Package review turns a diff into review findings.",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "package review",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 3
+					},
+					{
+						"Kind": "added",
+						"Content": "// Severity is how serious a finding is.",
+						"OldNum": 0,
+						"NewNum": 4
+					},
+					{
+						"Kind": "added",
+						"Content": "type Severity string",
+						"OldNum": 0,
+						"NewNum": 5
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 6
+					},
+					{
+						"Kind": "added",
+						"Content": "// The severities a finding can have, from least to most serious.",
+						"OldNum": 0,
+						"NewNum": 7
+					},
+					{
+						"Kind": "added",
+						"Content": "const (",
+						"OldNum": 0,
+						"NewNum": 8
+					},
+					{
+						"Kind": "added",
+						"Content": "\tSeverityLow    Severity = \"low\"    // worth knowing; fine to leave as it is",
+						"OldNum": 0,
+						"NewNum": 9
+					},
+					{
+						"Kind": "added",
+						"Content": "\tSeverityMedium Severity = \"medium\" // should be fixed, but doesn't block a merge",
+						"OldNum": 0,
+						"NewNum": 10
+					},
+					{
+						"Kind": "added",
+						"Content": "\tSeverityHigh   Severity = \"high\"   // a likely bug or security problem; fix before merging",
+						"OldNum": 0,
+						"NewNum": 11
+					},
+					{
+						"Kind": "added",
+						"Content": ")",
+						"OldNum": 0,
+						"NewNum": 12
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 13
+					},
+					{
+						"Kind": "added",
+						"Content": "// Valid reports whether s is one of the known severities.",
+						"OldNum": 0,
+						"NewNum": 14
+					},
+					{
+						"Kind": "added",
+						"Content": "func (s Severity) Valid() bool {",
+						"OldNum": 0,
+						"NewNum": 15
+					},
+					{
+						"Kind": "added",
+						"Content": "\tswitch s {",
+						"OldNum": 0,
+						"NewNum": 16
+					},
+					{
+						"Kind": "added",
+						"Content": "\tcase SeverityLow, SeverityMedium, SeverityHigh:",
+						"OldNum": 0,
+						"NewNum": 17
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn true",
+						"OldNum": 0,
+						"NewNum": 18
+					},
+					{
+						"Kind": "added",
+						"Content": "\tdefault:",
+						"OldNum": 0,
+						"NewNum": 19
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\treturn false",
+						"OldNum": 0,
+						"NewNum": 20
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 21
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 22
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 23
+					},
+					{
+						"Kind": "added",
+						"Content": "// Finding is one problem the reviewer found in a diff.",
+						"OldNum": 0,
+						"NewNum": 24
+					},
+					{
+						"Kind": "added",
+						"Content": "type Finding struct {",
+						"OldNum": 0,
+						"NewNum": 25
+					},
+					{
+						"Kind": "added",
+						"Content": "\tFile        string   `json:\"file\"`                 // File is the path of the file, as diff.FileDiff.Path returns it.",
+						"OldNum": 0,
+						"NewNum": 26
+					},
+					{
+						"Kind": "added",
+						"Content": "\tLine        int      `json:\"line\"`                 // Line is the line number in the new version of the file: the NewNum of an added or context line in the diff.",
+						"OldNum": 0,
+						"NewNum": 27
+					},
+					{
+						"Kind": "added",
+						"Content": "\tSeverity    Severity `json:\"severity\"`             // Severity says how serious the problem is. Check it with Valid.",
+						"OldNum": 0,
+						"NewNum": 28
+					},
+					{
+						"Kind": "added",
+						"Content": "\tCategory    string   `json:\"category\"`             // Kind of problem; \"bug\", \"security\", \"error-handling\", etc",
+						"OldNum": 0,
+						"NewNum": 29
+					},
+					{
+						"Kind": "added",
+						"Content": "\tTitle       string   `json:\"title\"`                // One-line summary of the problem",
+						"OldNum": 0,
+						"NewNum": 30
+					},
+					{
+						"Kind": "added",
+						"Content": "\tExplanation string   `json:\"explanation\"`          // What is wrong and why",
+						"OldNum": 0,
+						"NewNum": 31
+					},
+					{
+						"Kind": "added",
+						"Content": "\tSuggestion  string   `json:\"suggestion,omitempty\"` // Suggestion is an optional fix",
+						"OldNum": 0,
+						"NewNum": 32
+					},
+					{
+						"Kind": "added",
+						"Content": "\tConfidence  float64  `json:\"confidence\"`           // How sure the model is that the problem is real, from 0(guess) to 1(certain)",
+						"OldNum": 0,
+						"NewNum": 33
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 34
+					}
+				]
+			}
+		]
+	},
+	{
+		"OldPath": "",
+		"NewPath": "internal/review/finding_test.go",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 31,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "package review",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 2
+					},
+					{
+						"Kind": "added",
+						"Content": "import \"testing\"",
+						"OldNum": 0,
+						"NewNum": 3
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 4
+					},
+					{
+						"Kind": "added",
+						"Content": "func TestSeverityValid(t *testing.T) {",
+						"OldNum": 0,
+						"NewNum": 5
+					},
+					{
+						"Kind": "added",
+						"Content": "\ttests := []struct {",
+						"OldNum": 0,
+						"NewNum": 6
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tname string",
+						"OldNum": 0,
+						"NewNum": 7
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tsev  Severity",
+						"OldNum": 0,
+						"NewNum": 8
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\twant bool",
+						"OldNum": 0,
+						"NewNum": 9
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}{",
+						"OldNum": 0,
+						"NewNum": 10
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"low\", sev: SeverityLow, want: true},",
+						"OldNum": 0,
+						"NewNum": 11
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"medium\", sev: SeverityMedium, want: true},",
+						"OldNum": 0,
+						"NewNum": 12
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"high\", sev: SeverityHigh, want: true},",
+						"OldNum": 0,
+						"NewNum": 13
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 14
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// Things a model might send back. Severity(\"...\") converts a string",
+						"OldNum": 0,
+						"NewNum": 15
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// to a Severity; the conversion always works, which is why Valid",
+						"OldNum": 0,
+						"NewNum": 16
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t// exists.",
+						"OldNum": 0,
+						"NewNum": 17
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"empty\", sev: Severity(\"\"), want: false},",
+						"OldNum": 0,
+						"NewNum": 18
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"unknown word\", sev: Severity(\"critical\"), want: false},",
+						"OldNum": 0,
+						"NewNum": 19
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"wrong case\", sev: Severity(\"High\"), want: false},",
+						"OldNum": 0,
+						"NewNum": 20
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t{name: \"trailing space\", sev: Severity(\"low \"), want: false},",
+						"OldNum": 0,
+						"NewNum": 21
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 22
+					},
+					{
+						"Kind": "added",
+						"Content": "",
+						"OldNum": 0,
+						"NewNum": 23
+					},
+					{
+						"Kind": "added",
+						"Content": "\tfor _, tt := range tests {",
+						"OldNum": 0,
+						"NewNum": 24
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\tt.Run(tt.name, func(t *testing.T) {",
+						"OldNum": 0,
+						"NewNum": 25
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\tif got := tt.sev.Valid(); got != tt.want {",
+						"OldNum": 0,
+						"NewNum": 26
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t\tt.Errorf(\"Severity(%q).Valid() = %v, want %v\", tt.sev, got, tt.want)",
+						"OldNum": 0,
+						"NewNum": 27
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t\t}",
+						"OldNum": 0,
+						"NewNum": 28
+					},
+					{
+						"Kind": "added",
+						"Content": "\t\t})",
+						"OldNum": 0,
+						"NewNum": 29
+					},
+					{
+						"Kind": "added",
+						"Content": "\t}",
+						"OldNum": 0,
+						"NewNum": 30
+					},
+					{
+						"Kind": "added",
+						"Content": "}",
+						"OldNum": 0,
+						"NewNum": 31
+					}
+				]
+			}
+		]
+	}
+]

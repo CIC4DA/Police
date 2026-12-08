@@ -1,0 +1,8 @@
+[
+	{
+		"OldPath": "oldname.txt",
+		"NewPath": "newname.txt",
+		"IsBinary": false,
+		"Hunks": null
+	}
+]

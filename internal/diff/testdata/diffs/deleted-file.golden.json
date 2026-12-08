@@ -1,0 +1,24 @@
+[
+	{
+		"OldPath": "gone.txt",
+		"NewPath": "",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 1,
+				"NewStart": 0,
+				"NewLines": 0,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "removed",
+						"Content": "doomed",
+						"OldNum": 1,
+						"NewNum": 0
+					}
+				]
+			}
+		]
+	}
+]

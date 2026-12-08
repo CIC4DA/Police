@@ -1,0 +1,30 @@
+[
+	{
+		"OldPath": "",
+		"NewPath": "new.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 0,
+				"OldLines": 0,
+				"NewStart": 1,
+				"NewLines": 2,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "added",
+						"Content": "brand new",
+						"OldNum": 0,
+						"NewNum": 1
+					},
+					{
+						"Kind": "added",
+						"Content": "second line",
+						"OldNum": 0,
+						"NewNum": 2
+					}
+				]
+			}
+		]
+	}
+]

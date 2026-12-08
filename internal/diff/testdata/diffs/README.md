@@ -30,3 +30,7 @@ line endings: several tests depend on the exact bytes.
 
 `xcrypto-v0.57.0-v0.58.0.diff` contains code from golang.org/x/crypto,
 Copyright The Go Authors, under the BSD 3-Clause license in `xcrypto.LICENSE`.
+
+Each `x.diff` except `merge-combined.diff` has an `x.golden.json`: what `Parse`
+returns for it, as JSON. `go test ./internal/diff -update` rewrites them; read
+the change with `git diff` before committing it.

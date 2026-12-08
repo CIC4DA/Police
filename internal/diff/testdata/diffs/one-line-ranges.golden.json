@@ -1,0 +1,30 @@
+[
+	{
+		"OldPath": "oneline.txt",
+		"NewPath": "oneline.txt",
+		"IsBinary": false,
+		"Hunks": [
+			{
+				"OldStart": 1,
+				"OldLines": 1,
+				"NewStart": 1,
+				"NewLines": 1,
+				"Section": "",
+				"Lines": [
+					{
+						"Kind": "removed",
+						"Content": "solo",
+						"OldNum": 1,
+						"NewNum": 0
+					},
+					{
+						"Kind": "added",
+						"Content": "duo",
+						"OldNum": 0,
+						"NewNum": 1
+					}
+				]
+			}
+		]
+	}
+]
