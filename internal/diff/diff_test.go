@@ -89,6 +89,7 @@ func TestFileDiff(t *testing.T) {
 		})
 	}
 }
+
 func TestLineKindMarshalText(t *testing.T) {
 	tests := []struct {
 		kind LineKind
@@ -134,6 +135,7 @@ func TestLineKindRoundTrip(t *testing.T) {
 		t.Errorf("round trip through %s\n got %+v\nwant %+v", data, got, want)
 	}
 }
+
 func TestLineKindUnmarshalText(t *testing.T) {
 	tests := []struct {
 		text string
