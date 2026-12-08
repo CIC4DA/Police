@@ -176,11 +176,11 @@ func Parse(r io.Reader) ([]FileDiff, error) {
 
 	for sc.Scan() {
 		p.lineNo++
-		// A file with Windows line endings puts "\r" at the end of its diff
-		// lines. It isn't part of the text, so cut it off.
-		line := strings.TrimSuffix(sc.Text(), "\r")
 
-		if err := p.parseLine(line); err != nil {
+		// Text is the line without its line ending. The scanner's default
+		// split function, bufio.ScanLines, cuts "\r\n" as well as "\n", so a
+		// file with Windows line endings needs no extra work.
+		if err := p.parseLine(sc.Text()); err != nil {
 			// A combined diff is about the whole input, not one line, and
 			// ErrCombinedDiff's text already starts with "diff:".
 			if errors.Is(err, ErrCombinedDiff) {
