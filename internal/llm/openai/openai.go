@@ -158,20 +158,24 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 	if err != nil {
 		return llm.Response{}, fmt.Errorf("openai: read response: %w", err)
 	}
+
+	// Check the status before the size, so that an error status always comes
+	// back as an *APIError, whatever its body.
+	if resp.StatusCode != http.StatusOK {
+		return llm.Response{}, newAPIError(resp, data)
+	}
 	if len(data) > maxResponseSize {
 		return llm.Response{}, fmt.Errorf("openai: response is over %d bytes", maxResponseSize)
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		return llm.Response{}, fmt.Errorf("openai: server replied %s", resp.Status)
-	}
-
 	var cr chatResponse
 	if err := json.Unmarshal(data, &cr); err != nil {
-		return llm.Response{}, fmt.Errorf("openai: decode response: %w", err)
+		return llm.Response{}, fmt.Errorf("openai: decode response: %w (body: %q)", err, snippet(data))
 	}
 	if len(cr.Choices) == 0 {
-		return llm.Response{}, errors.New("openai: response has no choices")
+		// Quote the body: a server that puts an error in a 200 reply
+		// ({"error":{...}}) ends up here, and its message is in the body.
+		return llm.Response{}, fmt.Errorf("openai: response has no choices (body: %q)", snippet(data))
 	}
 
 	choice := cr.Choices[0]

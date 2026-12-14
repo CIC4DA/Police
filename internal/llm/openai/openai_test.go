@@ -260,24 +260,24 @@ func TestCompleteErrors(t *testing.T) {
 		wantErr string // part of the error message
 	}{
 		{
-			name:    "server error",
-			handler: reply(http.StatusInternalServerError, `{"error":{"message":"boom"}}`),
-			wantErr: "500 Internal Server Error",
-		},
-		{
 			name:    "not JSON",
 			handler: reply(http.StatusOK, "<html>Bad Gateway</html>"),
-			wantErr: "decode response",
+			wantErr: `decode response: invalid character '<' looking for beginning of value (body: "<html>Bad Gateway</html>")`,
 		},
 		{
 			name:    "JSON cut short",
 			handler: reply(http.StatusOK, okReply[:40]),
-			wantErr: "decode response",
+			wantErr: `decode response: unexpected end of JSON input (body: "{\"id\":\"chatcmpl-1\",`,
 		},
 		{
 			name:    "no choices",
 			handler: reply(http.StatusOK, `{"choices":[]}`),
-			wantErr: "no choices",
+			wantErr: `no choices (body: "{\"choices\":[]}")`,
+		},
+		{
+			name:    "error object with status 200",
+			handler: reply(http.StatusOK, `{"error":{"message":"model is still loading"}}`),
+			wantErr: `no choices (body: "{\"error\":{\"message\":\"model is still loading\"}}")`,
 		},
 		{
 			name:    "over the size limit",
@@ -304,6 +304,12 @@ func TestCompleteErrors(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("error %q does not contain %q", err, tt.wantErr)
+			}
+			// *APIError is only for error statuses, and these replies all
+			// had status 200.
+			var apiErr *APIError
+			if errors.As(err, &apiErr) {
+				t.Errorf("got an *APIError for a 200 reply: %v", err)
 			}
 		})
 	}
