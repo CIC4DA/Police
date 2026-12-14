@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/CIC4DA/police/internal/llm"
 )
@@ -18,6 +19,15 @@ import (
 // maxResponseSize caps how much of a response body Complete reads. A review
 // reply is a few KB; a body this large means the server is misbehaving.
 const maxResponseSize = 8 << 20 // 8 MiB
+
+// DefaultTimeout limits one attempt when Config.Timeout is 0. A 7B model on a
+// CPU takes about 40 s per review, so it is minutes, not seconds.
+const DefaultTimeout = 5 * time.Minute
+
+const (
+	maxAttempts    = 3
+	firstRetryWait = time.Second
+)
 
 // Config says which server and model a Client talks to.
 type Config struct {
@@ -34,6 +44,10 @@ type Config struct {
 	// HTTPClient sends the requests. Nil means http.DefaultClient; set it to
 	// use a proxy or custom CA certificates.
 	HTTPClient *http.Client
+
+	// Timeout limits each attempt, from sending the request to reading the
+	// whole reply. 0 means DefaultTimeout.
+	Timeout time.Duration
 }
 
 // Client calls one model at one server. It is safe for concurrent use.
@@ -42,6 +56,8 @@ type Client struct {
 	model      string
 	apiKey     string
 	httpClient *http.Client
+	timeout    time.Duration // per attempt
+	retryWait  time.Duration // before the first retry; doubled before the second
 }
 
 // New checks cfg and returns a Client for it.
@@ -57,15 +73,23 @@ func New(cfg Config) (*Client, error) {
 		// errors.New because there is nothing to format in or wrap here
 		return nil, errors.New("openai: no model given")
 	}
+	if cfg.Timeout < 0 {
+		return nil, fmt.Errorf("openai: timeout %v is negative", cfg.Timeout)
+	}
 
 	c := &Client{
 		endpoint:   u.JoinPath("chat/completions").String(),
 		model:      cfg.Model,
 		apiKey:     cfg.APIKey,
 		httpClient: cfg.HTTPClient,
+		timeout:    cfg.Timeout,
+		retryWait:  firstRetryWait,
 	}
 	if c.httpClient == nil {
 		c.httpClient = http.DefaultClient
+	}
+	if c.timeout == 0 {
+		c.timeout = DefaultTimeout
 	}
 	return c, nil
 }
@@ -126,8 +150,12 @@ func newChatRequest(model string, req llm.Request) chatRequest {
 	return cr
 }
 
-// Complete sends req to the model and returns its reply.
+// Complete sends req to the model and returns its reply. A 429, a 5xx or a
+// broken connection is retried up to twice, after 1 s and then 2 s.
 func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
+	if ctx == nil { // context.WithTimeout would panic
+		return llm.Response{}, errors.New("openai: nil context")
+	}
 	if len(req.Messages) == 0 {
 		return llm.Response{}, errors.New("openai: request has no messages")
 	}
@@ -137,45 +165,70 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 		return llm.Response{}, fmt.Errorf("openai: encode request: %w", err)
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	for attempt := 1; ; attempt++ {
+		resp, retry, err := c.send(ctx, body)
+		if !retry || attempt == maxAttempts {
+			return resp, err
+		}
+
+		// time.After's timer is freed once it fires or is dropped
+		select {
+		case <-ctx.Done():
+			return llm.Response{}, fmt.Errorf("openai: %w while waiting to retry after: %w", ctx.Err(), err)
+		case <-time.After(time.Duration(attempt) * c.retryWait):
+		}
+	}
+}
+
+// send makes one attempt at the request. retry says whether a failure is worth
+// another attempt; it is false on success.
+func (c *Client) send(ctx context.Context, body []byte) (resp llm.Response, retry bool, err error) {
+	attemptCtx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	// A new reader each attempt: the last one was read to the end.
+	httpReq, err := http.NewRequestWithContext(attemptCtx, http.MethodPost, c.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return llm.Response{}, fmt.Errorf("openai: %w", err)
+		return llm.Response{}, false, fmt.Errorf("openai: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if c.apiKey != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
 
-	resp, err := c.httpClient.Do(httpReq)
+	httpResp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return llm.Response{}, fmt.Errorf("openai: %w", err)
+		retry, err := c.transportError(ctx, attemptCtx, fmt.Errorf("openai: %w", err))
+		return llm.Response{}, retry, err
 	}
-	defer resp.Body.Close()
+	defer httpResp.Body.Close()
 
 	// Read one byte past the limit, so a body of exactly the limit still fits
 	// and anything longer is caught.
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize+1))
+	data, err := io.ReadAll(io.LimitReader(httpResp.Body, maxResponseSize+1))
 	if err != nil {
-		return llm.Response{}, fmt.Errorf("openai: read response: %w", err)
+		retry, err := c.transportError(ctx, attemptCtx, fmt.Errorf("openai: read response: %w", err))
+		return llm.Response{}, retry, err
 	}
 
 	// Check the status before the size, so that an error status always comes
 	// back as an *APIError, whatever its body.
-	if resp.StatusCode != http.StatusOK {
-		return llm.Response{}, newAPIError(resp, data)
+	if httpResp.StatusCode != http.StatusOK {
+		code := httpResp.StatusCode
+		return llm.Response{}, code == http.StatusTooManyRequests || code >= 500, newAPIError(httpResp, data)
 	}
 	if len(data) > maxResponseSize {
-		return llm.Response{}, fmt.Errorf("openai: response is over %d bytes", maxResponseSize)
+		return llm.Response{}, false, fmt.Errorf("openai: response is over %d bytes", maxResponseSize)
 	}
 
 	var cr chatResponse
 	if err := json.Unmarshal(data, &cr); err != nil {
-		return llm.Response{}, fmt.Errorf("openai: decode response: %w (body: %q)", err, snippet(data))
+		return llm.Response{}, false, fmt.Errorf("openai: decode response: %w (body: %q)", err, snippet(data))
 	}
 	if len(cr.Choices) == 0 {
 		// Quote the body: a server that puts an error in a 200 reply
 		// ({"error":{...}}) ends up here, and its message is in the body.
-		return llm.Response{}, fmt.Errorf("openai: response has no choices (body: %q)", snippet(data))
+		return llm.Response{}, false, fmt.Errorf("openai: response has no choices (body: %q)", snippet(data))
 	}
 
 	choice := cr.Choices[0]
@@ -184,5 +237,15 @@ func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, e
 		FinishReason:     choice.FinishReason,
 		PromptTokens:     cr.Usage.PromptTokens,
 		CompletionTokens: cr.Usage.CompletionTokens,
-	}, nil
+	}, false, nil
+}
+
+func (c *Client) transportError(ctx, attemptCtx context.Context, err error) (bool, error) {
+	if attemptCtx.Err() == nil {
+		return true, err
+	}
+	if ctx.Err() == nil { // the attempt's own timeout, not the caller's context
+		err = fmt.Errorf("%w (attempt timeout %v)", err, c.timeout)
+	}
+	return false, err
 }

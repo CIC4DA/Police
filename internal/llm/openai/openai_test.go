@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CIC4DA/police/internal/llm"
 )
@@ -39,6 +40,7 @@ func newTestClient(t *testing.T, cfg Config, handler http.HandlerFunc) *Client {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	c.retryWait = 0 // these tests run in real time; retry_test.go checks the waits
 	return c
 }
 
@@ -117,6 +119,7 @@ func TestNewErrors(t *testing.T) {
 		{name: "no host", cfg: Config{BaseURL: "http:///v1", Model: "m"}},
 		{name: "unparsable", cfg: Config{BaseURL: "http://[::1/v1", Model: "m"}},
 		{name: "no model", cfg: Config{BaseURL: "http://localhost:11434/v1"}},
+		{name: "negative timeout", cfg: Config{BaseURL: "http://localhost:11434/v1", Model: "m", Timeout: -time.Second}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -357,6 +360,7 @@ func TestCompleteServerDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.retryWait = 0
 	srv.Close() // nothing is listening now
 
 	_, err = c.Complete(t.Context(), userSays("hi"))
@@ -376,7 +380,17 @@ func TestCompleteNilContext(t *testing.T) {
 	c := newTestClient(t, Config{}, notCalled(t))
 	var ctx context.Context
 	_, err := c.Complete(ctx, userSays("hi"))
-	if err == nil || !strings.Contains(err.Error(), "nil Context") {
-		t.Errorf("Complete with a nil context: err = %v, want one about the nil Context", err)
+	if err == nil || !strings.Contains(err.Error(), "nil context") {
+		t.Errorf("Complete with a nil context: err = %v, want one about the nil context", err)
+	}
+}
+
+func TestCompleteBadEndpoint(t *testing.T) {
+	// New never builds an endpoint like this; Complete should still report it, not panic.
+	c := newTestClient(t, Config{}, notCalled(t))
+	c.endpoint = "http://[::1/v1/chat/completions"
+	_, err := c.Complete(t.Context(), userSays("hi"))
+	if err == nil || !strings.Contains(err.Error(), "missing ']'") {
+		t.Errorf("Complete with a bad endpoint: err = %v, want a URL parse error", err)
 	}
 }
