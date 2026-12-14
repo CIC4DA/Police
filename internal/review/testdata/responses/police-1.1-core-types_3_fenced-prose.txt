@@ -1,0 +1,28 @@
+Here is my review of internal/review/finding.go.
+
+```json
+{
+  "findings": [
+    {
+      "line": 33,
+      "severity": "Low",
+      "category": "Bug",
+      "title": "Confidence is not checked",
+      "explanation": "Nothing stops a Finding from holding a confidence above 1 or below 0.",
+      "suggestion": "Clamp Confidence when a finding is read.",
+      "confidence": "0.6"
+    },
+    {
+      "line": 41,
+      "severity": "medium",
+      "category": "bug",
+      "title": "Line past the end of the chunk",
+      "explanation": "This finding cites a line the prompt never showed.",
+      "suggestion": "",
+      "confidence": 0.5
+    }
+  ]
+}
+```
+
+Let me know if you want me to look at anything else.

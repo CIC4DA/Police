@@ -44,9 +44,15 @@ func hunkTokens(h diff.Hunk) int {
 	return n
 }
 
+// A chunkPrompt is one chunk of a file and the prompt that asks for its review.
+type chunkPrompt struct {
+	chunk    diff.FileDiff // the hunks the prompt shows; findings may cite only their lines
+	messages []llm.Message
+}
+
 // buildPrompts returns one prompt per chunk of f, each small enough for a model
 // with contextTokens of context to read it and still have room to answer.
-func buildPrompts(f diff.FileDiff, contextTokens int) ([][]llm.Message, error) {
+func buildPrompts(f diff.FileDiff, contextTokens int) ([]chunkPrompt, error) {
 	// The prompt without any hunks: the room it takes is the same for every chunk.
 	empty := f
 	empty.Hunks = nil
@@ -63,13 +69,13 @@ func buildPrompts(f diff.FileDiff, contextTokens int) ([][]llm.Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	prompts := make([][]llm.Message, 0, len(chunks))
+	prompts := make([]chunkPrompt, 0, len(chunks))
 	for _, c := range chunks {
-		p, err := buildPrompt(c)
+		msgs, err := buildPrompt(c)
 		if err != nil {
 			return nil, err
 		}
-		prompts = append(prompts, p)
+		prompts = append(prompts, chunkPrompt{chunk: c, messages: msgs})
 	}
 	return prompts, nil
 }

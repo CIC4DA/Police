@@ -234,19 +234,23 @@ func TestBuildPrompts(t *testing.T) {
 		t.Fatalf("got %d prompts for an 8 KB diff, want it split", len(prompts))
 	}
 	for i, p := range prompts {
-		if n := estimateTokens(p[0].Content) + estimateTokens(p[1].Content); n > DefaultContextTokens-replyTokens {
+		if n := estimateTokens(p.messages[0].Content) + estimateTokens(p.messages[1].Content); n > DefaultContextTokens-replyTokens {
 			t.Errorf("prompt %d: about %d tokens, over %d", i, n, DefaultContextTokens-replyTokens)
 		}
-		if p[0].Content != prompts[0][0].Content {
+		if p.messages[0].Content != prompts[0].messages[0].Content {
 			t.Errorf("prompt %d: the system message differs from the first prompt's", i)
+		}
+		// Each prompt shows exactly its own chunk.
+		if want, _ := buildPrompt(p.chunk); !reflect.DeepEqual(p.messages, want) {
+			t.Errorf("prompt %d: messages are not buildPrompt of its chunk", i)
 		}
 	}
 
 	small := parseOne(t, "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-a\n+b\n")
 	prompts, err = buildPrompts(small, DefaultContextTokens)
 	want, _ := buildPrompt(small)
-	if err != nil || len(prompts) != 1 || !reflect.DeepEqual(prompts[0], want) {
-		t.Errorf("a small file: got %d prompts, %v; want just buildPrompt's", len(prompts), err)
+	if err != nil || len(prompts) != 1 || !reflect.DeepEqual(prompts[0], chunkPrompt{chunk: small, messages: want}) {
+		t.Errorf("a small file: got %d prompts, %v; want the whole file with buildPrompt's messages", len(prompts), err)
 	}
 }
 

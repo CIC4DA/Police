@@ -1,0 +1,1 @@
+[{"line": 15, "severity": "low", "category": "bug", "title": "A bare list", "explanation": "The model skipped the findings object.", "suggestion": "", "confidence": 0.5}]

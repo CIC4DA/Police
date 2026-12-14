@@ -1,0 +1,8 @@
+{"findings": [
+  {"line": 17, "severity": "low", "category": "bug", "title": "Valid has no test for an empty severity", "explanation": "An empty string is not a valid severity; a test should say so.", "suggestion": "", "confidence": 0.4},
+  {"line": 26, "severity": "critical", "category": "bug", "title": "File may be empty", "explanation": "Nothing checks File.", "suggestion": "", "confidence": 0.7},
+  {"line": "fifteen", "severity": "high", "category": "bug", "title": "Line written as a word", "explanation": "The line is not a number.", "suggestion": "", "confidence": 0.9},
+  {"line": 33, "severity": "high", "category": "bug", "title": "Confidence given as a percentage", "explanation": "The model wrote 85 for 85%.", "suggestion": "", "confidence": 85},
+  {"line": 0, "severity": "low", "category": "bug", "title": "Line zero", "explanation": "There is no line 0.", "suggestion": "", "confidence": 0.5},
+  {"line": 30, "severity": "low", "category": "bug", "title": "", "explanation": "A finding with no title.", "suggestion": "", "confidence": 0.5}
+]}

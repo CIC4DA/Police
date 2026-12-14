@@ -1,0 +1,5 @@
+{
+	"file": "internal/review/finding.go",
+	"findings": null,
+	"error": "review: no findings object in the model's reply: \"findings\" is not a list: \"none\""
+}

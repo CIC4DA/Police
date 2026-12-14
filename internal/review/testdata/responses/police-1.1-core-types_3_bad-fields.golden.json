@@ -1,0 +1,29 @@
+{
+	"file": "internal/review/finding.go",
+	"findings": [
+		{
+			"file": "internal/review/finding.go",
+			"line": 17,
+			"severity": "low",
+			"category": "bug",
+			"title": "Valid has no test for an empty severity",
+			"explanation": "An empty string is not a valid severity; a test should say so.",
+			"confidence": 0.4
+		},
+		{
+			"file": "internal/review/finding.go",
+			"line": 33,
+			"severity": "high",
+			"category": "bug",
+			"title": "Confidence given as a percentage",
+			"explanation": "The model wrote 85 for 85%.",
+			"confidence": 1
+		}
+	],
+	"skipped": [
+		"finding 2: severity \"critical\" is not high, medium or low",
+		"finding 3: \"fifteen\" is not a number",
+		"finding 5: line 0 is not a line number",
+		"finding 6: no title"
+	]
+}

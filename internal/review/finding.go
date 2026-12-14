@@ -1,4 +1,7 @@
-// Package review turns a diff into review findings.
+// Package review turns a diff into review findings. For each file it builds
+// prompts that fit the model's context window, each showing the hunks with
+// their new-file line numbers, then reads the model's JSON replies and keeps
+// only the findings that pass their checks and cite a line the prompt showed.
 package review
 
 // Severity is how serious a finding is.
@@ -21,14 +24,15 @@ func (s Severity) Valid() bool {
 	}
 }
 
-// Finding is one problem the reviewer found in a diff.
+// Finding is one problem the reviewer found in a diff. A finding read from a
+// model's reply has passed every check below, and its text fields are trimmed.
 type Finding struct {
-	File        string   `json:"file"`                 // File is the path of the file, as diff.FileDiff.Path returns it.
-	Line        int      `json:"line"`                 // Line is the line number in the new version of the file: the NewNum of an added or context line in the diff.
-	Severity    Severity `json:"severity"`             // Severity says how serious the problem is. Check it with Valid.
-	Category    string   `json:"category"`             // Kind of problem; "bug", "security", "error-handling", etc
-	Title       string   `json:"title"`                // One-line summary of the problem
-	Explanation string   `json:"explanation"`          // What is wrong and why
-	Suggestion  string   `json:"suggestion,omitempty"` // Suggestion is an optional fix
-	Confidence  float64  `json:"confidence"`           // How sure the model is that the problem is real, from 0(guess) to 1(certain)
+	File        string   `json:"file"`                 // as diff.FileDiff.Path gives it; Police fills it in, not the model
+	Line        int      `json:"line"`                 // new-file number of an added or context line in the diff
+	Severity    Severity `json:"severity"`             // one of the three severities
+	Category    string   `json:"category"`             // kind of problem, lowercase: "bug", "security", "error-handling", ...
+	Title       string   `json:"title"`                // one-line summary; never empty
+	Explanation string   `json:"explanation"`          // what is wrong and why
+	Suggestion  string   `json:"suggestion,omitempty"` // a fix, if the model gave one
+	Confidence  float64  `json:"confidence"`           // how sure the model is, from 0 (a guess, or not given) to 1 (certain)
 }

@@ -1,0 +1,1 @@
+{"findings": [{"line": 15, "severity": "medium", "category": "bug", "title": "Valid ignores case", "explanation": "Valid rejects \"High\", but a model may write severities in any case, so good findings would be thrown aw

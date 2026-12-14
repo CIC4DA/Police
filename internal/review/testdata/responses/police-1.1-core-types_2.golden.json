@@ -1,0 +1,25 @@
+{
+	"file": "internal/review/example_test.go",
+	"findings": [
+		{
+			"file": "internal/review/example_test.go",
+			"line": 34,
+			"severity": "high",
+			"category": "error-handling",
+			"title": "Error ignored",
+			"explanation": "The error from json.MarshalIndent is ignored, which can lead to data loss or other issues.",
+			"suggestion": "Handle the error properly, e.g., by returning it or logging it.",
+			"confidence": 1
+		},
+		{
+			"file": "internal/review/example_test.go",
+			"line": 59,
+			"severity": "high",
+			"category": "error-handling",
+			"title": "Potential security issue",
+			"explanation": "The JSON decoding does not validate the 'severity' field, which could lead to unexpected behavior or security vulnerabilities.",
+			"suggestion": "Add validation for the 'severity' field to ensure it is one of the expected values.",
+			"confidence": 1
+		}
+	]
+}
