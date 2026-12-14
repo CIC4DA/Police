@@ -26,7 +26,7 @@ type APIError struct {
 	// Message is the server's own explanation, from a body in the OpenAI
 	// shape: {"error":{"message":"..."}}. Empty if the body has none.
 	Message string
-	Body    string
+	Body    string // start of the body, for when there is no Message
 }
 
 // Error returns the status and the server's message, or the status and the

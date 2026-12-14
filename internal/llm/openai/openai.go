@@ -150,8 +150,8 @@ func newChatRequest(model string, req llm.Request) chatRequest {
 	return cr
 }
 
-// Complete sends req to the model and returns its reply. A 429, a 5xx or a
-// broken connection is retried up to twice, after 1 s and then 2 s.
+// Complete sends req and returns the reply, or an *APIError for an error status.
+// A 429, a 5xx or a broken connection is retried twice, after 1 s and then 2 s.
 func (c *Client) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
 	if ctx == nil { // context.WithTimeout would panic
 		return llm.Response{}, errors.New("openai: nil context")
