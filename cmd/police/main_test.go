@@ -52,7 +52,7 @@ func TestRun(t *testing.T) {
 			// bytes.Buffer satisfies io.Writer, so run can write into it like
 			// a terminal, and the test reads back what was written.
 			var stdout, stderr bytes.Buffer
-			err := run(tt.args, &stdout, &stderr)
+			err := run(t.Context(), tt.args, strings.NewReader(""), &stdout, &stderr)
 
 			// 1. Check the returned error.
 			// t.Fatalf stops this subtest at once; use it when carrying on

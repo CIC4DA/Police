@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 )
 
 // var, so that it can be updated later, while build
@@ -16,6 +18,7 @@ var errUsage = errors.New("invalid usage")
 const usage = `Usage: police <command> [flags]
 
 Commands:
+	review		review a diff with a model
 	version		print the version
 	help		show this help
 
@@ -31,8 +34,11 @@ const (
 // Rule for the whole program: run never prints errors and never exits. It
 // returns them. Main is the one place that prints an error and calls os.Exit.
 func main() {
-
-	err := run(os.Args[1:], os.Stdout, os.Stderr)
+	// Ctrl-C cancels ctx instead of killing the program, so a review can stop
+	// its model call and still print what it found so far.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	err := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	stop() // before os.Exit, which skips deferred calls
 	if err == nil {
 		return // exit code 0
 	}
@@ -46,7 +52,7 @@ func main() {
 }
 
 // Nothing here calls fmt.Println, which always prints to the real terminal.
-func run(args []string, stdout, stderr io.Writer) error {
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return fmt.Errorf("%w: no command given", errUsage)
@@ -55,6 +61,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 	cmd, rest := args[0], args[1:]
 
 	switch cmd {
+	case "review":
+		return runReview(ctx, rest, stdin, stdout, stderr)
+
 	case "version":
 		return runVersion(rest, stdout, stderr)
 
