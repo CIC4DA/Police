@@ -35,14 +35,14 @@ type Reviewer struct {
 
 // Result is what a review found.
 type Result struct {
-	Findings []Finding // by file, then in the order the model gave them
-	Skipped  []Skip    // files, or parts of files, that weren't reviewed
+	Findings []Finding `json:"findings"` // by file, then in the order the model gave them
+	Skipped  []Skip    `json:"skipped"`  // files, or parts of files, that weren't reviewed
 }
 
 // A Skip is a file, or part of one, that wasn't reviewed, and why.
 type Skip struct {
-	Path   string
-	Reason string
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
 }
 
 // Review reviews each of files. A file or chunk that can't be reviewed goes in
