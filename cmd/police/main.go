@@ -1,3 +1,20 @@
+// Police reviews code changes with a language model and reports likely bugs.
+//
+// Usage:
+//
+//	police <command> [flags]
+//
+// The commands are:
+//
+//	review   review a unified diff, such as the output of git diff
+//	version  print the version
+//	help     show this help
+//
+// For example, with a local Ollama:
+//
+//	export POLICE_MODEL_URL=http://localhost:11434/v1
+//	export POLICE_MODEL=qwen2.5-coder:7b
+//	git diff main | police review
 package main
 
 import (
@@ -10,9 +27,14 @@ import (
 	"os/signal"
 )
 
-// var, so that it can be updated later, while build
+// version is set when building a release:
+//
+//	go build -ldflags "-X main.version=v0.1.0" ./cmd/police
+//
+// It is a var because -X can set only variables.
 var version = "dev"
 
+// errUsage marks a mistake in how police was run; main exits with exitUsage for it.
 var errUsage = errors.New("invalid usage")
 
 const usage = `Usage: police <command> [flags]

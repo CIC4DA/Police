@@ -1,7 +1,9 @@
-// Package review turns a diff into review findings. For each file it builds
-// prompts that fit the model's context window, each showing the hunks with
-// their new-file line numbers, then reads the model's JSON replies and keeps
-// only the findings that pass their checks and cite a line the prompt showed.
+// Package review turns a diff into review findings. A Reviewer sends each file
+// to a Model in prompts that fit its context window, each showing the hunks
+// with their new-file line numbers. It reads the model's JSON replies, keeps
+// only the findings that pass their checks and cite a line the prompt showed,
+// and skips files not worth a model call. WriteText and WriteJSON print the
+// Result.
 package review
 
 // Severity is how serious a finding is.
