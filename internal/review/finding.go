@@ -37,4 +37,6 @@ type Finding struct {
 	Explanation string   `json:"explanation"`          // what is wrong and why
 	Suggestion  string   `json:"suggestion,omitempty"` // a fix, if the model gave one
 	Confidence  float64  `json:"confidence"`           // how sure the model is, from 0 (a guess, or not given) to 1 (certain)
+
+	code string // the code the model quoted for Line, which anchorLines checks against the diff
 }

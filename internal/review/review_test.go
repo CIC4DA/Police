@@ -99,7 +99,7 @@ func TestReview(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"msg=reviewing file=a.go files=1/2 part=1/1", "file=b.go files=2/2",
-		`msg="finding dropped" file=a.go reason="line 99 is not`, `msg="reply read" file=a.go findings=1`} {
+		`msg="finding dropped or moved" file=a.go note="line 99 is not`, `msg="reply read" file=a.go findings=1`} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("logs lack %q:\n%s", want, logs.String())
 		}

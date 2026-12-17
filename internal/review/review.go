@@ -121,7 +121,7 @@ func (r *Reviewer) reviewChunk(ctx context.Context, log *slog.Logger, p chunkPro
 			log.Warn("reply cut short: the model ran out of tokens", "file", path)
 		}
 
-		findings, skipped, err := readReply(resp.Text, p.chunk)
+		findings, notes, err := readReply(resp.Text, p.chunk)
 		if err != nil {
 			if attempt == 2 {
 				return nil, err
@@ -132,8 +132,8 @@ func (r *Reviewer) reviewChunk(ctx context.Context, log *slog.Logger, p chunkPro
 			continue
 		}
 
-		for _, s := range skipped {
-			log.Debug("finding dropped", "file", path, "reason", s)
+		for _, n := range notes {
+			log.Debug("finding dropped or moved", "file", path, "note", n)
 		}
 		log.Debug("reply read", "file", path, "findings", len(findings),
 			"prompt_tokens", resp.PromptTokens, "reply_tokens", resp.CompletionTokens)

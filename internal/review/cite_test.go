@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"testing"
+
+	"github.com/CIC4DA/police/internal/diff"
 )
 
 // twoHunks is an edit with two hunks. Its added and context lines are new-file
@@ -144,5 +146,107 @@ func TestReadReply(t *testing.T) {
 	got, skipped, err = readReply("Looks fine to me.", f)
 	if !errors.Is(err, errBadReply) || got != nil || skipped != nil {
 		t.Errorf("a reply with no JSON: got %+v, %q, %v; want only errBadReply", got, skipped, err)
+	}
+}
+
+// quoting returns a finding on line that quotes code, told apart by its title.
+func quoting(line int, code, title string) Finding {
+	fd := at(line, title)
+	fd.code = code
+	return fd
+}
+
+func TestAnchorLines(t *testing.T) {
+	// Lines 1 and 5 hold the same code, for the nearest-line and tie cases.
+	same := parseOne(t, "diff --git a/s.go b/s.go\n--- a/s.go\n+++ b/s.go\n@@ -1,4 +1,5 @@\n"+
+		" call()\n y := 2\n+z := 3\n w := 4\n call()\n")
+	tests := []struct {
+		name     string
+		f        diff.FileDiff
+		fd       Finding
+		wantLine int
+	}{
+		{"no quote", parseOne(t, twoHunks), quoting(10, "", "a"), 10},
+		{"cited line holds it", parseOne(t, twoHunks), quoting(11, "f, err := os.Open(name)", "a"), 11},
+		{"another line holds it", parseOne(t, twoHunks), quoting(13, "f, err := os.Open(name)", "a"), 11},
+		{"other spacing", parseOne(t, twoHunks), quoting(13, "  f,  err := os.Open(name) ", "a"), 11},
+		{"part of a line", parseOne(t, twoHunks), quoting(10, "os.Open(name)", "a"), 11},
+		{"part too short", parseOne(t, twoHunks), quoting(10, "_ = er", "a"), 10},
+		{"short but whole", parseOne(t, twoHunks), quoting(42, "x := 1", "a"), 41},
+		{"in no line", parseOne(t, twoHunks), quoting(14, "return nil", "a"), 14},
+		{"removed line", parseOne(t, twoHunks), quoting(10, "f := open(name)", "a"), 10},
+		{"first line of a longer quote", parseOne(t, twoHunks), quoting(10, "defer f.Close()\n}", "a"), 13},
+		{"nearest wins", same, quoting(4, "call()", "a"), 5},
+		{"tie goes to the earlier", same, quoting(3, "call()", "a"), 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := []Finding{tt.fd}
+			got, moved := anchorLines(in, tt.f)
+			if len(got) != 1 || got[0].Line != tt.wantLine {
+				t.Fatalf("anchorLines = %+v, want line %d", got, tt.wantLine)
+			}
+			if wantMoved := tt.wantLine != tt.fd.Line; (len(moved) == 1) != wantMoved || len(moved) > 1 {
+				t.Errorf("moved = %q, want a note only when the line changes", moved)
+			}
+			if in[0] != tt.fd {
+				t.Errorf("anchorLines changed its argument: %+v", in[0])
+			}
+		})
+	}
+}
+
+func TestDropRepeats(t *testing.T) {
+	findings := []Finding{
+		at(11, "f is never closed"),
+		at(11, "F is never  closed "), // the same title but for case and spacing
+		at(12, "f is never closed"),   // the same title on another line
+		at(11, "err is ignored"),      // another title on the same line
+		at(11, "f is never closed"),
+	}
+	before := slices.Clone(findings)
+
+	kept, skipped := dropRepeats(findings)
+	want := []Finding{at(11, "f is never closed"), at(12, "f is never closed"), at(11, "err is ignored")}
+	if !slices.Equal(kept, want) {
+		t.Errorf("kept:\n got %+v\nwant %+v", kept, want)
+	}
+	wantSkipped := []string{
+		`line 11: repeats an earlier finding ("F is never  closed ")`,
+		`line 11: repeats an earlier finding ("f is never closed")`,
+	}
+	if !slices.Equal(skipped, wantSkipped) {
+		t.Errorf("skipped:\n got %q\nwant %q", skipped, wantSkipped)
+	}
+	if !slices.Equal(findings, before) {
+		t.Errorf("dropRepeats changed its argument:\n got %+v\nwant %+v", findings, before)
+	}
+}
+
+// TestReadReplyAnchors checks that readReply moves findings before it checks
+// their lines, then drops repeats, and notes each in that order.
+func TestReadReplyAnchors(t *testing.T) {
+	f := parseOne(t, twoHunks)
+	reply := `{"findings": [` +
+		`{"line": 14, "code": "  defer f.Close()  ", "severity": "high", "title": "moved onto the diff"},` +
+		`{"line": 99, "code": "not in the diff", "severity": "high", "title": "off the diff"},` +
+		`{"line": 13, "code": "defer f.Close()", "severity": "high", "title": "moved onto the diff"}` +
+		`]}`
+
+	got, notes, err := readReply(reply, f)
+	if err != nil {
+		t.Fatalf("readReply: %v", err)
+	}
+	want := quoting(13, "defer f.Close()", "moved onto the diff")
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("findings:\n got %+v\nwant [%+v]", got, want)
+	}
+	wantNotes := []string{
+		`line 14 moved to 13, which holds the quoted code ("moved onto the diff")`,
+		`line 99 is not an added or context line in the diff ("off the diff")`,
+		`line 13: repeats an earlier finding ("moved onto the diff")`,
+	}
+	if !slices.Equal(notes, wantNotes) {
+		t.Errorf("notes:\n got %q\nwant %q", notes, wantNotes)
 	}
 }

@@ -2,6 +2,8 @@ package review
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/CIC4DA/police/internal/diff"
 )
@@ -41,16 +43,109 @@ func dropUncited(findings []Finding, f diff.FileDiff) (kept []Finding, skipped [
 	return kept, skipped
 }
 
+// minQuote is the shortest quote anchorLines looks for inside a longer line.
+// Shorter ones, like "}" or "err", are on too many lines to say which is meant.
+const minQuote = 8
+
+// shownLine is a line the prompt showed with a number, and its code with runs
+// of spaces made single, as quotes are compared.
+type shownLine struct {
+	num  int
+	code string
+}
+
+// anchorLines moves each finding whose cited line doesn't hold the code it
+// quotes to the nearest line that does, since a model often copies the code
+// right but cites a line or two off. A finding with no quote, or a quote f
+// doesn't show, keeps its line. moved says which findings moved, and from where.
+func anchorLines(findings []Finding, f diff.FileDiff) (out []Finding, moved []string) {
+	var shown []shownLine
+	codeAt := make(map[int]string) // by line number
+	for _, h := range f.Hunks {
+		for _, l := range h.Lines {
+			if l.Kind != diff.LineRemoved {
+				shown = append(shown, shownLine{l.NewNum, squeeze(l.Content)})
+				codeAt[l.NewNum] = squeeze(l.Content)
+			}
+		}
+	}
+
+	out = make([]Finding, len(findings))
+	for i, fd := range findings {
+		out[i] = fd
+		quote, _, _ := strings.Cut(fd.code, "\n") // the first line of a longer quote
+		quote = squeeze(quote)
+		if quote == "" || holds(codeAt[fd.Line], quote) {
+			continue // no quote, or the cited line is right
+		}
+		best, found := 0, false
+		for _, s := range shown {
+			// The nearest match wins; on a tie, the earlier line.
+			if holds(s.code, quote) && (!found || abs(s.num-fd.Line) < abs(best-fd.Line)) {
+				best, found = s.num, true
+			}
+		}
+		if found {
+			moved = append(moved, fmt.Sprintf("line %d moved to %d, which holds the quoted code (%q)", fd.Line, best, fd.Title))
+			out[i].Line = best
+		}
+	}
+	return out, moved
+}
+
+// holds reports whether line is the quoted code, or holds a quote long enough
+// to tell lines apart.
+func holds(line, quote string) bool {
+	return line == quote || (len(quote) >= minQuote && strings.Contains(line, quote))
+}
+
+// squeeze trims s and makes each run of spaces and tabs a single space, so a
+// quote matches whatever indentation the model gave it.
+func squeeze(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// dropRepeats drops each finding with the same line and title as one before
+// it, since a small model sometimes repeats a finding word for word.
+func dropRepeats(findings []Finding) (kept []Finding, skipped []string) {
+	type key struct {
+		line  int
+		title string
+	}
+	seen := make(map[key]bool)
+	kept = make([]Finding, 0, len(findings))
+	for _, fd := range findings {
+		k := key{fd.Line, strings.ToLower(squeeze(fd.Title))}
+		if seen[k] {
+			skipped = append(skipped, fmt.Sprintf("line %d: repeats an earlier finding (%q)", fd.Line, fd.Title))
+			continue
+		}
+		seen[k] = true
+		kept = append(kept, fd)
+	}
+	return kept, skipped
+}
+
 // readReply reads the findings in reply, the model's answer to the prompt for
-// chunk, and keeps those that cite a line chunk shows. skipped lists the
-// findings left out and why: first those that failed their checks, then those
-// on lines the chunk doesn't show. err wraps errBadReply when the reply has no
-// findings object.
-func readReply(reply string, chunk diff.FileDiff) (findings []Finding, skipped []string, err error) {
-	findings, skipped, err = parseReply(reply, chunk.Path())
+// chunk. It moves findings to the line their quoted code is on, then keeps
+// those that cite a line chunk shows, once each. notes says what happened to
+// each finding that was moved or left out, in that order: failed checks, moves,
+// uncited lines, repeats. err wraps errBadReply when the reply has no findings
+// object.
+func readReply(reply string, chunk diff.FileDiff) (findings []Finding, notes []string, err error) {
+	findings, notes, err = parseReply(reply, chunk.Path())
 	if err != nil {
 		return nil, nil, err
 	}
+	findings, moved := anchorLines(findings, chunk)
 	findings, uncited := dropUncited(findings, chunk)
-	return findings, append(skipped, uncited...), nil
+	findings, repeats := dropRepeats(findings)
+	return findings, slices.Concat(notes, moved, uncited, repeats), nil
 }

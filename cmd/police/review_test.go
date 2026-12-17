@@ -143,7 +143,7 @@ func TestReviewFileAndVerbose(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", stdout, "No findings.\n")
 	}
 	for _, want := range []string{
-		"level=DEBUG msg=\"finding dropped\" file=a.go reason=\"line 9 is not an added or context line",
+		"level=DEBUG msg=\"finding dropped or moved\" file=a.go note=\"line 9 is not an added or context line",
 		"level=DEBUG msg=\"reply read\" file=a.go findings=0 prompt_tokens=50 reply_tokens=20",
 	} {
 		if !strings.Contains(stderr, want) {

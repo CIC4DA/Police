@@ -12,9 +12,10 @@ Do not report style, naming, formatting, missing comments or matters of taste. F
 Each line of the diff starts with its line number in the new file. Cite that number. Removed lines have no number and cannot be cited.
 
 Reply with one JSON object and nothing else, in this shape:
-{"findings": [{"line": <line number>, "severity": "<high, medium or low>", "category": "<category>", "title": "<title>", "explanation": "<explanation>", "suggestion": "<suggestion>", "confidence": <0 to 1>}]}
+{"findings": [{"code": "<code>", "line": <line number>, "severity": "<high, medium or low>", "category": "<category>", "title": "<title>", "explanation": "<explanation>", "suggestion": "<suggestion>", "confidence": <0 to 1>}]}
 
-- line: the number of the line the problem is on, preferably the added line that causes it
+- code: the line of code the problem is on, preferably the added line that causes it, copied exactly from the diff without its number or mark
+- line: the number shown before that line
 - severity: "high" for a likely bug or security problem, "medium" for something that should be fixed, "low" for something worth knowing
 - category: one of "bug", "security", "error-handling", "concurrency", "resource-leak", "performance"
 - title: one short line

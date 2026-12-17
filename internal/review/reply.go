@@ -21,6 +21,7 @@ const maxStarts = 50
 // encoding/json matches keys without regard to case, so "Line" works too.
 type rawFinding struct {
 	Line        looseNumber `json:"line"`
+	Code        string      `json:"code"`
 	Severity    string      `json:"severity"`
 	Category    string      `json:"category"`
 	Title       string      `json:"title"`
@@ -147,5 +148,6 @@ func toFinding(raw json.RawMessage, path string) (Finding, error) {
 		Suggestion:  strings.TrimSpace(r.Suggestion),
 		// A missing confidence stays 0: the model didn't say it was sure.
 		Confidence: min(max(r.Confidence.value, 0), 1),
+		code:       strings.TrimSpace(r.Code),
 	}, nil
 }

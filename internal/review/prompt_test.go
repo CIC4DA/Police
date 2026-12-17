@@ -38,6 +38,7 @@ func TestBuildPrompt(t *testing.T) {
 	system := msgs[0].Content
 	for _, want := range []string{
 		`{"findings": [`,       // the JSON shape
+		`"code": "<code>"`,     // the quote that anchors a finding's line
 		"return an empty list", // so a clean file gets no made-up findings
 		"line number in the new file",
 	} {
