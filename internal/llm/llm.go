@@ -31,6 +31,10 @@ type Request struct {
 	// JSON asks the server to reply with a single JSON object. Not every
 	// server supports it, so the prompt should ask for JSON too.
 	JSON bool
+
+	// MaxTokens caps the reply's length; 0 leaves it to the server. A reply cut
+	// short ends with FinishReason "length".
+	MaxTokens int
 }
 
 // Response is a model's reply to a Request.

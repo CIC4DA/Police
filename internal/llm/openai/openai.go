@@ -103,6 +103,7 @@ type chatRequest struct {
 	// With a plain float64, omitempty would drop 0 as well.
 	Temperature    *float64        `json:"temperature,omitempty"`
 	ResponseFormat *responseFormat `json:"response_format,omitempty"`
+	MaxTokens      int             `json:"max_tokens,omitempty"`
 
 	// Always false: one JSON reply, not a stream of chunks.
 	Stream bool `json:"stream"`
@@ -140,6 +141,7 @@ func newChatRequest(model string, req llm.Request) chatRequest {
 		Model:       model,
 		Messages:    make([]chatMessage, len(req.Messages)),
 		Temperature: req.Temperature,
+		MaxTokens:   req.MaxTokens,
 	}
 	for i, m := range req.Messages {
 		cr.Messages[i] = chatMessage(m) // allowed: same fields, and conversion ignores tags

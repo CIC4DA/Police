@@ -20,6 +20,10 @@ type Model interface {
 // object. At 0, the same prompt tends to bring back the same reply.
 const retryTemperature = 0.3
 
+// maxReplyTokens caps a reply. Real replies take up to about 600 tokens; a model
+// that starts repeating itself would otherwise run until the request times out.
+const maxReplyTokens = 1000
+
 // A Reviewer reviews diffs with a model, one prompt per chunk of each file.
 type Reviewer struct {
 	Model Model
@@ -98,7 +102,7 @@ func (r *Reviewer) Review(ctx context.Context, files []diff.FileDiff) (Result, e
 // reply has no findings object. It returns the findings that pass readReply.
 func (r *Reviewer) reviewChunk(ctx context.Context, log *slog.Logger, p chunkPrompt) ([]Finding, error) {
 	path := p.chunk.Path()
-	req := llm.Request{Messages: p.messages, Temperature: new(0.0), JSON: true}
+	req := llm.Request{Messages: p.messages, Temperature: new(0.0), JSON: true, MaxTokens: maxReplyTokens}
 
 	for attempt := 1; ; attempt++ {
 		resp, err := r.Model.Complete(ctx, req)

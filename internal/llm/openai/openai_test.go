@@ -168,6 +168,12 @@ func TestCompleteRequest(t *testing.T) {
 				`"response_format":{"type":"json_object"},"stream":false}`,
 		},
 		{
+			name: "reply cap",
+			req:  llm.Request{Messages: userSays("hi").Messages, MaxTokens: 1000},
+			wantBody: `{"model":"test-model","messages":[{"role":"user","content":"hi"}],` +
+				`"max_tokens":1000,"stream":false}`,
+		},
+		{
 			name:     "API key",
 			apiKey:   "sk-test",
 			req:      userSays("hi"),

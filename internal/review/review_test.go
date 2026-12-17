@@ -85,14 +85,17 @@ func TestReview(t *testing.T) {
 		t.Errorf("result = %+v, want only the finding on line 3", res)
 	}
 
-	// One request per file, each the prompt buildPrompts makes, in JSON mode at temperature 0.
+	// One request per file, each the prompt buildPrompts makes, in JSON mode at
+	// temperature 0, with the reply capped.
 	if len(m.reqs) != 2 {
 		t.Fatalf("%d requests, want 2", len(m.reqs))
 	}
 	for i, req := range m.reqs {
 		prompts, _ := buildPrompts(files[i], DefaultContextTokens)
-		if !reflect.DeepEqual(req.Messages, prompts[0].messages) || !req.JSON || req.Temperature == nil || *req.Temperature != 0 {
-			t.Errorf("request %d = %+v, want %s's prompt in JSON mode at temperature 0", i, req, files[i].Path())
+		if !reflect.DeepEqual(req.Messages, prompts[0].messages) || !req.JSON ||
+			req.Temperature == nil || *req.Temperature != 0 || req.MaxTokens != maxReplyTokens {
+			t.Errorf("request %d = %+v, want %s's prompt in JSON mode at temperature 0, replies capped at %d tokens",
+				i, req, files[i].Path(), maxReplyTokens)
 		}
 	}
 	for _, want := range []string{"msg=reviewing file=a.go files=1/2 part=1/1", "file=b.go files=2/2",
