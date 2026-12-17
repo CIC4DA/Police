@@ -217,7 +217,7 @@ func TestReviewChunks(t *testing.T) {
 			m.replies = append(m.replies, fakeReply{text: noFindings})
 		}
 		var logs bytes.Buffer
-		_, err := (&Reviewer{Model: m, ContextTokens: window, Log: debugLog(&logs)}).Review(context.Background(), []diff.FileDiff{big})
+		_, err := (&Reviewer{Model: m, ContextTokens: window, Tests: true, Log: debugLog(&logs)}).Review(context.Background(), []diff.FileDiff{big})
 		if err != nil || len(m.reqs) != len(want) {
 			t.Fatalf("window %d: %d requests, %v; want %d", window, len(m.reqs), err, len(want))
 		}

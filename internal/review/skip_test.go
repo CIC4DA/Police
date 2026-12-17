@@ -98,3 +98,56 @@ func TestReviewSkips(t *testing.T) {
 		t.Errorf("got %+v, %v after %d requests\nwant %+v after 2", res, err, len(m.reqs), want)
 	}
 }
+
+func TestIsTestFile(t *testing.T) {
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{"internal/review/skip_test.go", true},
+		{"web/src/app.test.ts", true},
+		{"web/src/app.spec.js", true},
+		{"tests/test_parser.py", true},
+		{"pkg/parser_test.py", true},
+		{"internal/diff/testdata/diffs/crlf.diff", true},
+		{"web/src/__tests__/app.js", true},
+
+		{"internal/review/skip.go", false},
+		{"internal/review/test.go", false},     // test.go is not a _test.go
+		{"cmd/latest_tests.go", false},         // _tests.go is not _test.go
+		{"web/src/contest.ts", false},          // test inside a word
+		{"web/src/test.ts", false},             // no .test before the extension
+		{"scripts/test_data.sh", false},        // test_ outside Python
+		{"pkg/protest.py", false},              // _test needs the underscore
+		{"internal/testdatabase/db.go", false}, // a directory that starts with testdata
+		{"internal/review/testdata.go", false}, // a file named testdata
+	}
+	for _, tt := range tests {
+		if got := isTestFile(tt.path); got != tt.want {
+			t.Errorf("isTestFile(%q) = %v, want %v", tt.path, got, tt.want)
+		}
+	}
+}
+
+// TestReviewSkipsTests checks that test files are skipped unless
+// Reviewer.Tests is set, and that other skips still come first.
+func TestReviewSkipsTests(t *testing.T) {
+	files := []diff.FileDiff{
+		edited("a_test.go", "x := 1"),
+		{OldPath: "b_test.go", NewPath: "b_test.go", IsBinary: true},
+	}
+
+	m := &fakeModel{}
+	res, err := (&Reviewer{Model: m}).Review(context.Background(), files)
+	want := Result{Skipped: []Skip{{Path: "a_test.go", Reason: "test file"}, {Path: "b_test.go", Reason: "binary file"}}}
+	if err != nil || !reflect.DeepEqual(res, want) || len(m.reqs) != 0 {
+		t.Errorf("by default: got %+v, %v after %d requests\nwant %+v after none", res, err, len(m.reqs), want)
+	}
+
+	m = &fakeModel{replies: []fakeReply{{text: noFindings}}}
+	res, err = (&Reviewer{Model: m, Tests: true}).Review(context.Background(), files)
+	want = Result{Skipped: []Skip{{Path: "b_test.go", Reason: "binary file"}}}
+	if err != nil || !reflect.DeepEqual(res, want) || len(m.reqs) != 1 {
+		t.Errorf("with Tests: got %+v, %v after %d requests\nwant %+v after 1", res, err, len(m.reqs), want)
+	}
+}

@@ -44,7 +44,7 @@ func skipReason(f diff.FileDiff) string {
 		return "no changed lines" // a pure rename, a mode change or an empty file
 	case lockFiles[path.Base(p)]:
 		return "lock file"
-	case inVendorDir(p):
+	case inDir(p, vendorDirs):
 		return "vendored code"
 	case strings.HasSuffix(p, ".min.js") || strings.HasSuffix(p, ".min.css"):
 		return "minified file"
@@ -57,10 +57,10 @@ func skipReason(f diff.FileDiff) string {
 	return ""
 }
 
-// inVendorDir reports whether any directory in p is one of vendorDirs.
-func inVendorDir(p string) bool {
+// inDir reports whether any directory in p is one of dirs.
+func inDir(p string, dirs []string) bool {
 	for _, dir := range strings.Split(path.Dir(p), "/") {
-		if slices.Contains(vendorDirs, dir) {
+		if slices.Contains(dirs, dir) {
 			return true
 		}
 	}
@@ -87,4 +87,23 @@ func diffLines(f diff.FileDiff) int {
 		n += len(h.Lines)
 	}
 	return n
+}
+
+// testDirs are directories that hold only tests or test data.
+var testDirs = []string{"testdata", "__tests__"}
+
+// isTestFile reports whether p is a test or test data, by the usual names in
+// Go, JavaScript, TypeScript and Python.
+func isTestFile(p string) bool {
+	base := path.Base(p)
+	name, ext := strings.TrimSuffix(base, path.Ext(base)), path.Ext(base)
+	switch {
+	case strings.HasSuffix(base, "_test.go"):
+		return true
+	case strings.HasSuffix(name, ".test"), strings.HasSuffix(name, ".spec"):
+		return true // app.test.ts, app.spec.js
+	case ext == ".py" && (strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test")):
+		return true
+	}
+	return inDir(p, testDirs)
 }

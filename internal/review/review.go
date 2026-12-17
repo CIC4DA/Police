@@ -32,6 +32,10 @@ type Reviewer struct {
 	// DefaultContextTokens.
 	ContextTokens int
 
+	// Tests reviews test files too. They are skipped by default: a small model
+	// finds little in them but noise about hard-coded data and repeated cases.
+	Tests bool
+
 	// Log gets progress, warnings and the reason for each dropped finding.
 	// Nil means no logging.
 	Log *slog.Logger
@@ -65,7 +69,11 @@ func (r *Reviewer) Review(ctx context.Context, files []diff.FileDiff) (Result, e
 
 	var res Result
 	for i, f := range files {
-		if reason := skipReason(f); reason != "" {
+		reason := skipReason(f)
+		if reason == "" && !r.Tests && isTestFile(f.Path()) {
+			reason = "test file"
+		}
+		if reason != "" {
 			log.Info("skipping", "file", f.Path(), "reason", reason)
 			res.Skipped = append(res.Skipped, Skip{Path: f.Path(), Reason: reason})
 			continue

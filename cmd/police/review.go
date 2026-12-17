@@ -40,6 +40,7 @@ func runReview(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	modelURL := fs.String("model-url", "", "base URL of the model's API, such as http://localhost:11434/v1 (default $POLICE_MODEL_URL)")
 	model := fs.String("model", "", "the model's name at that API, such as qwen2.5-coder:7b (default $POLICE_MODEL)")
 	format := fs.String("format", "text", "output format: text or json")
+	tests := fs.Bool("tests", false, "also review test files, which are skipped by default")
 	verbose := fs.Bool("verbose", false, "also log each dropped finding and the tokens each reply used")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), reviewUsage)
@@ -105,7 +106,7 @@ func runReview(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		log.Warn("the diff is empty: nothing to review")
 	}
 
-	r := review.Reviewer{Model: client, Log: log}
+	r := review.Reviewer{Model: client, Tests: *tests, Log: log}
 	res, err := r.Review(ctx, files)
 	// Write what was found even if the review stopped early: a model error or
 	// Ctrl-C partway through shouldn't throw away the findings so far.

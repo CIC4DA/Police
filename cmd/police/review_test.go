@@ -152,6 +152,23 @@ func TestReviewFileAndVerbose(t *testing.T) {
 	}
 }
 
+// TestReviewTests checks that a test file is skipped, and reviewed with --tests.
+func TestReviewTests(t *testing.T) {
+	noModelEnv(t)
+	url := fakeModel(t, finding)
+	testFile := strings.ReplaceAll(oneFile, "a.go", "a_test.go")
+
+	stdout, _, err := runCmd(t, t.Context(), testFile, "review", "--model-url", url, "--model", "m")
+	if want := "Not reviewed:\n  a_test.go: test file\n\nNo findings. 1 skipped.\n"; err != nil || stdout != want {
+		t.Errorf("without --tests: stdout = %q, err = %v; want %q", stdout, err, want)
+	}
+
+	stdout, _, err = runCmd(t, t.Context(), testFile, "review", "--model-url", url, "--model", "m", "--tests")
+	if !strings.HasPrefix(stdout, "a_test.go:2: high: Called at package init") || err != nil {
+		t.Errorf("with --tests: stdout = %q, err = %v; want the finding on a_test.go:2", stdout, err)
+	}
+}
+
 func TestReviewEmptyDiff(t *testing.T) {
 	noModelEnv(t)
 	stdout, stderr, err := runCmd(t, t.Context(), "", "review", "--model-url", "http://127.0.0.1:1/v1", "--model", "m")
