@@ -8,7 +8,10 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -86,5 +89,15 @@ func TestRun(t *testing.T) {
 				t.Errorf("stderr = %q, want it to contain %q", stderr.String(), tt.errOutHas)
 			}
 		})
+	}
+}
+
+// TestStopSignals checks that a CI runner's SIGTERM, not just Ctrl-C, cancels
+// the review, so a job that is stopped still prints what was found so far.
+func TestStopSignals(t *testing.T) {
+	for _, want := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+		if !slices.Contains(stopSignals, want) {
+			t.Errorf("stopSignals = %v, want it to contain %v", stopSignals, want)
+		}
 	}
 }

@@ -52,13 +52,18 @@ Useful flags (`./police review -h` lists them all):
 | `--format json` | Print JSON, for scripts |
 | `--tests` | Also review test files, which are skipped by default |
 | `--verbose` | Log each dropped or moved finding and the tokens each reply used |
+| `--timeout 25m` | Stop after this long and print what was found so far; overrides `POLICE_TIMEOUT`, and `0` means no limit |
 
 `POLICE_MODEL_API_KEY`, if set, is sent as a bearer token; a local Ollama doesn't need one.
+`POLICE_TIMEOUT`, such as `25m`, limits how long a review runs when `--timeout` isn't
+given. Unset or `0` means no limit, so one job can set `POLICE_TIMEOUT=0` or pass
+`--timeout 0` to switch off a limit set for a whole GitLab group.
 Police skips files it can't usefully review and says why: binary, deleted, lock,
 vendored, minified, generated, test and very large files.
 
 The exit code is 0 when the review ran (whatever it found), 1 when it failed, and 2
-for a usage mistake.
+for a usage mistake. A timeout, Ctrl-C or SIGTERM stops a review, prints what was found
+so far and exits with 1.
 
 ### What to expect
 

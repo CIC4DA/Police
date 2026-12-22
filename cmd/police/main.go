@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"syscall"
 )
 
 // version is set when building a release:
@@ -36,6 +37,10 @@ var version = "dev"
 
 // errUsage marks a mistake in how police was run; main exits with exitUsage for it.
 var errUsage = errors.New("invalid usage")
+
+// stopSignals cancel the run instead of killing it: Ctrl-C, and the SIGTERM
+// that GitLab CI sends when it stops a job.
+var stopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 
 const usage = `Usage: police <command> [flags]
 
@@ -56,9 +61,9 @@ const (
 // Rule for the whole program: run never prints errors and never exits. It
 // returns them. Main is the one place that prints an error and calls os.Exit.
 func main() {
-	// Ctrl-C cancels ctx instead of killing the program, so a review can stop
-	// its model call and still print what it found so far.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// Ctrl-C or SIGTERM cancels ctx instead of killing the program, so a review
+	// can stop its model call and still print what it found so far.
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
 	err := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop() // before os.Exit, which skips deferred calls
 	if err == nil {
