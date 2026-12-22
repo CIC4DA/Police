@@ -65,7 +65,9 @@ const (
 	notJSON    = `I found nothing wrong.`
 )
 
-var line3 = Finding{File: "a.go", Line: 3, Severity: SeverityHigh, Title: "f's error is ignored", Confidence: 0.8}
+// line3 is onLine3 as Review returns it, located on a.go's added line 3.
+var line3 = Finding{File: "a.go", Line: 3, Severity: SeverityHigh, Title: "f's error is ignored", Confidence: 0.8,
+	oldPath: "a.go", lineText: "var x = f()"}
 
 func TestReview(t *testing.T) {
 	files := parseAll(t, twoFiles)
@@ -134,7 +136,7 @@ func TestReviewSkipsAfterTwoBadReplies(t *testing.T) {
 
 	res, err := r.Review(context.Background(), parseAll(t, twoFiles))
 	want := Result{
-		Findings: []Finding{{File: "b.go", Line: 2, Severity: SeverityLow, Title: "t", Confidence: 1}},
+		Findings: []Finding{{File: "b.go", Line: 2, Severity: SeverityLow, Title: "t", Confidence: 1, oldPath: "b.go", lineText: "// b"}},
 		Skipped:  []Skip{{Path: "a.go", Reason: "part 1 of 1: no findings object in the model's reply, even when asked again"}},
 	}
 	if err != nil || !reflect.DeepEqual(res, want) {

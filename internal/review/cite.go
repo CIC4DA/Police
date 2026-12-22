@@ -133,12 +133,38 @@ func dropRepeats(findings []Finding) (kept []Finding, skipped []string) {
 	return kept, skipped
 }
 
+// locate fills in each finding's old path, old line number and line text from
+// the line it cites in chunk, which GitLab needs to place an inline comment.
+// A finding citing a line chunk doesn't show keeps them empty.
+func locate(findings []Finding, chunk diff.FileDiff) []Finding {
+	byNum := make(map[int]diff.Line) // added and context lines, by new-file number
+	for _, h := range chunk.Hunks {
+		for _, l := range h.Lines {
+			if l.Kind != diff.LineRemoved {
+				byNum[l.NewNum] = l
+			}
+		}
+	}
+
+	// A new slice, not findings[:0]: that would write over the caller's findings.
+	out := make([]Finding, len(findings))
+	for i, fd := range findings {
+		out[i] = fd
+		if l, ok := byNum[fd.Line]; ok {
+			out[i].oldPath = chunk.OldPath
+			out[i].oldLine = l.OldNum
+			out[i].lineText = l.Content
+		}
+	}
+	return out
+}
+
 // readReply reads the findings in reply, the model's answer to the prompt for
 // chunk. It moves findings to the line their quoted code is on, then keeps
-// those that cite a line chunk shows, once each. notes says what happened to
-// each finding that was moved or left out, in that order: failed checks, moves,
-// uncited lines, repeats. err wraps errBadReply when the reply has no findings
-// object.
+// those that cite a line chunk shows, once each, and locates each on its diff
+// line. notes says what happened to each finding that was moved or left out,
+// in that order: failed checks, moves, uncited lines, repeats. err wraps
+// errBadReply when the reply has no findings object.
 func readReply(reply string, chunk diff.FileDiff) (findings []Finding, notes []string, err error) {
 	findings, notes, err = parseReply(reply, chunk.Path())
 	if err != nil {
@@ -147,5 +173,5 @@ func readReply(reply string, chunk diff.FileDiff) (findings []Finding, notes []s
 	findings, moved := anchorLines(findings, chunk)
 	findings, uncited := dropUncited(findings, chunk)
 	findings, repeats := dropRepeats(findings)
-	return findings, slices.Concat(notes, moved, uncited, repeats), nil
+	return locate(findings, chunk), slices.Concat(notes, moved, uncited, repeats), nil
 }

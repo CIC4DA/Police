@@ -25,9 +25,30 @@ const twoHunks = "diff --git a/main.go b/main.go\n" +
 	"-\ty := 2\n" +
 	"+\ty := 3\n"
 
+// renamed moves old/name.go to new/name.go and edits it, so its context lines
+// have old numbers that differ from their new ones: new line 7 was old line 6.
+const renamed = "diff --git a/old/name.go b/new/name.go\n" +
+	"similarity index 80%\n" +
+	"rename from old/name.go\n" +
+	"rename to new/name.go\n" +
+	"--- a/old/name.go\n" +
+	"+++ b/new/name.go\n" +
+	"@@ -5,3 +5,4 @@ func f() {\n" +
+	" \ta := 1\n" +
+	"+\tb := 2\n" +
+	" \tc := 3\n" +
+	"-\td := 4\n" +
+	"+\td := 5\n"
+
 // at returns a finding on line, told apart by its title.
 func at(line int, title string) Finding {
 	return Finding{File: "main.go", Line: line, Severity: SeverityHigh, Title: title}
+}
+
+// located returns fd with the position locate gives it from its diff line.
+func located(fd Finding, oldPath string, oldLine int, lineText string) Finding {
+	fd.oldPath, fd.oldLine, fd.lineText = oldPath, oldLine, lineText
+	return fd
 }
 
 func TestCitableLines(t *testing.T) {
@@ -131,8 +152,9 @@ func TestReadReply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readReply: %v", err)
 	}
-	if !slices.Equal(got, []Finding{at(11, "first added line")}) {
-		t.Errorf("findings:\n got %+v\nwant only line 11", got)
+	want := located(at(11, "first added line"), "main.go", 0, "\tf, err := os.Open(name)")
+	if !slices.Equal(got, []Finding{want}) {
+		t.Errorf("findings:\n got %+v\nwant [%+v]", got, want)
 	}
 	// The finding that failed its checks comes first, then the uncited one.
 	wantSkipped := []string{
@@ -237,7 +259,7 @@ func TestReadReplyAnchors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readReply: %v", err)
 	}
-	want := quoting(13, "defer f.Close()", "moved onto the diff")
+	want := located(quoting(13, "defer f.Close()", "moved onto the diff"), "main.go", 12, "\tdefer f.Close()")
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("findings:\n got %+v\nwant [%+v]", got, want)
 	}
@@ -249,4 +271,145 @@ func TestReadReplyAnchors(t *testing.T) {
 	if !slices.Equal(notes, wantNotes) {
 		t.Errorf("notes:\n got %q\nwant %q", notes, wantNotes)
 	}
+}
+
+func TestLocate(t *testing.T) {
+	renameEdit := loadFixture(t, "rename-edit.diff")[0]
+	newFile := loadFixture(t, "new-file.diff")[0]
+	deleted := loadFixture(t, "deleted-file.diff")[0]
+	tests := []struct {
+		name     string
+		chunk    diff.FileDiff
+		line     int
+		oldPath  string
+		oldLine  int
+		lineText string
+	}{
+		{"context line of a renamed file", parseOne(t, renamed), 7, "old/name.go", 6, "\tc := 3"},
+		{"first line of a renamed file's hunk", parseOne(t, renamed), 5, "old/name.go", 5, "\ta := 1"},
+		{"added line of a renamed file", parseOne(t, renamed), 6, "old/name.go", 0, "\tb := 2"},
+		{"added line in place of a removed one", parseOne(t, renamed), 8, "old/name.go", 0, "\td := 5"},
+		{"context line in git's rename", renameEdit, 3, "renmod.txt", 3, "c"},
+		{"added line in git's rename", renameEdit, 2, "renmod.txt", 0, "B"},
+		{"context line of an edit", parseOne(t, twoHunks), 13, "main.go", 12, "\tdefer f.Close()"},
+		{"second hunk of an edit", parseOne(t, twoHunks), 41, "main.go", 40, "\tx := 1"},
+		{"added line in a new file", newFile, 2, "", 0, "second line"},
+
+		// No line to take a position from: the fields stay empty.
+		{"between the hunks", parseOne(t, twoHunks), 14, "", 0, ""},
+		{"old number of a context line", parseOne(t, twoHunks), 40, "", 0, ""},
+		{"past the end", parseOne(t, twoHunks), 43, "", 0, ""},
+		{"deleted file", deleted, 1, "", 0, ""},
+		// Removed lines have NewNum 0, so they must not match a line of 0.
+		{"line 0 beside removed lines", parseOne(t, renamed), 0, "", 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fd := at(tt.line, "t")
+			got := locate([]Finding{fd}, tt.chunk)
+			// Comparing whole findings also checks that File, Line and the rest are left alone.
+			want := located(fd, tt.oldPath, tt.oldLine, tt.lineText)
+			if len(got) != 1 || got[0] != want {
+				t.Errorf("locate:\n got %+v\nwant [%+v]", got, want)
+			}
+		})
+	}
+}
+
+func TestLocateLeavesItsArgument(t *testing.T) {
+	f := parseOne(t, twoHunks)
+	in := []Finding{
+		at(11, "added line"),
+		at(14, "between the hunks"),
+		at(13, "context line"),
+		at(11, "another on the same line"),
+	}
+	before := slices.Clone(in)
+
+	got := locate(in, f)
+
+	// Every finding comes back in its place, located or not.
+	want := []Finding{
+		located(at(11, "added line"), "main.go", 0, "\tf, err := os.Open(name)"),
+		at(14, "between the hunks"),
+		located(at(13, "context line"), "main.go", 12, "\tdefer f.Close()"),
+		located(at(11, "another on the same line"), "main.go", 0, "\tf, err := os.Open(name)"),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("locate:\n got %+v\nwant %+v", got, want)
+	}
+	if !slices.Equal(in, before) {
+		t.Errorf("locate changed its argument:\n got %+v\nwant %+v", in, before)
+	}
+	// A result sharing the caller's array would pass the check above yet let later writes leak back.
+	got[1].Title = "changed"
+	if in[1] != before[1] {
+		t.Errorf("locate's result shares the caller's array: %+v", in[1])
+	}
+
+	if got := locate(nil, f); len(got) != 0 {
+		t.Errorf("locate(nil) = %+v, want no findings", got)
+	}
+}
+
+// TestReadReplyLocates checks that every finding readReply returns has the
+// position of its line, taken after the finding moved to its quoted code.
+func TestReadReplyLocates(t *testing.T) {
+	tests := []struct {
+		name  string
+		diff  string
+		reply string
+		want  []Finding
+	}{
+		{
+			name: "renamed file",
+			diff: renamed,
+			reply: `{"findings": [` +
+				`{"line": 7, "severity": "high", "category": "bug", "title": "context line"},` +
+				`{"line": 6, "severity": "low", "title": "added line"},` +
+				`{"line": 5, "code": "c := 3", "severity": "medium", "title": "moved to a context line"},` +
+				`{"line": 99, "severity": "high", "title": "off the diff"}` +
+				`]}`,
+			want: []Finding{
+				{File: "new/name.go", Line: 7, Severity: SeverityHigh, Category: "bug", Title: "context line",
+					oldPath: "old/name.go", oldLine: 6, lineText: "\tc := 3"},
+				{File: "new/name.go", Line: 6, Severity: SeverityLow, Title: "added line",
+					oldPath: "old/name.go", lineText: "\tb := 2"},
+				// Located at line 7, where it moved; line 5 would give old line 5 and "\ta := 1".
+				{File: "new/name.go", Line: 7, Severity: SeverityMedium, Title: "moved to a context line",
+					code: "c := 3", oldPath: "old/name.go", oldLine: 6, lineText: "\tc := 3"},
+			},
+		},
+		{
+			name: "new file",
+			diff: "diff --git a/n.go b/n.go\nnew file mode 100644\n--- /dev/null\n+++ b/n.go\n" +
+				"@@ -0,0 +1,2 @@\n+package n\n+var x = f()\n",
+			reply: `{"findings": [{"line": 2, "severity": "high", "category": "bug", "title": "f's error is ignored"}]}`,
+			want: []Finding{{File: "n.go", Line: 2, Severity: SeverityHigh, Category: "bug", Title: "f's error is ignored",
+				lineText: "var x = f()"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, _, err := readReply(tt.reply, parseOne(t, tt.diff))
+			if err != nil {
+				t.Fatalf("readReply: %v", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("findings:\n got %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// lineAt returns the added or context line of f whose new-file number is n.
+func lineAt(f diff.FileDiff, n int) (diff.Line, bool) {
+	for _, h := range f.Hunks {
+		for _, l := range h.Lines {
+			if l.Kind != diff.LineRemoved && l.NewNum == n {
+				return l, true
+			}
+		}
+	}
+	return diff.Line{}, false
 }

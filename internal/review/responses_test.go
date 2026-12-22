@@ -162,6 +162,11 @@ func TestReplies(t *testing.T) {
 				if f.File != chunk.Path() || !lines[f.Line] {
 					t.Errorf("kept %s:%d, which the prompt didn't show", f.File, f.Line)
 				}
+				// The golden JSON omits the position, so it is checked against the chunk here.
+				if l, _ := lineAt(chunk, f.Line); f.oldPath != chunk.OldPath || f.oldLine != l.OldNum || f.lineText != l.Content {
+					t.Errorf("%s:%d located at %q:%d %q, want %q:%d %q",
+						f.File, f.Line, f.oldPath, f.oldLine, f.lineText, chunk.OldPath, l.OldNum, l.Content)
+				}
 			}
 
 			checkGolden(t, strings.TrimSuffix(path, ".txt")+".golden.json", got)

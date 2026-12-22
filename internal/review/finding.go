@@ -6,6 +6,11 @@
 // Result.
 package review
 
+import (
+	"crypto/sha256"
+	"encoding/hex"
+)
+
 // Severity is how serious a finding is.
 type Severity string
 
@@ -39,4 +44,16 @@ type Finding struct {
 	Confidence  float64  `json:"confidence"`           // how sure the model is, from 0 (a guess, or not given) to 1 (certain)
 
 	code string // the code the model quoted for Line, which anchorLines checks against the diff
+
+	// Set by locate from the cited diff line, so a comment can be placed on it.
+	oldPath  string // diff.FileDiff.OldPath: "" for a new file; differs from File after a rename
+	oldLine  int    // old-file number of the cited line; 0 when it is an added line
+	lineText string // the cited line's text from the diff, not the model's quote
+}
+
+// fingerprint identifies f across reruns, so a comment already posted for it
+// is recognised even after its line moves or is re-indented.
+func (f Finding) fingerprint() string {
+	sum := sha256.Sum256([]byte(f.File + "\x00" + f.Category + "\x00" + squeeze(f.lineText)))
+	return hex.EncodeToString(sum[:8])
 }
