@@ -19,8 +19,10 @@ import (
 // reviewUsage is printed for "police review -h", above the flags.
 const reviewUsage = `Usage: git diff main | police review [flags]
        police review --file changes.diff [flags]
+       police review --mr group/project!42 [flags]
 
-Reviews a unified diff with a model and prints what it finds.
+Reviews a unified diff with a model and prints what it finds. With --mr, it
+reviews a GitLab merge request instead and also posts the findings on it.
 
 The model is any OpenAI-compatible API, set with the flags or with
 POLICE_MODEL_URL and POLICE_MODEL. POLICE_MODEL_API_KEY is sent as a bearer
@@ -29,19 +31,31 @@ token if set; local servers don't need one. For a local Ollama:
 	export POLICE_MODEL_URL=http://localhost:11434/v1
 	export POLICE_MODEL=qwen2.5-coder:7b
 
+With --mr, Police reads the merge request from the GitLab at
+POLICE_GITLAB_URL (default CI_SERVER_URL, which GitLab CI sets) with the
+token in POLICE_GITLAB_TOKEN. The token needs the api scope: CI_JOB_TOKEN
+can't post comments. The .police.yml on the merge request's target branch
+tunes the review. Findings are posted as inline comments plus one summary
+note, and a rerun adds no duplicates. In an interactive shell, quote the
+reference: ! is special there.
+
 With --timeout or POLICE_TIMEOUT, such as 25m, the review stops after that
 long, prints what it found so far and exits with 1. Ctrl-C, or the SIGTERM
-that CI sends to stop a job, does the same.
+that CI sends to stop a job, does the same. With --mr, the findings so far
+are posted too.
 
 Flags:
 `
 
 // runReview implements "police review": it reads a diff, reviews it with the
-// model and writes the result to stdout. Progress goes to stderr through slog.
+// model and writes the result to stdout. With --mr it reviews a GitLab merge
+// request instead, and posts the findings on it too. Progress goes to stderr
+// through slog.
 func runReview(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("review", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	file := fs.String("file", "", "read the diff from this file instead of stdin")
+	mrRef := fs.String("mr", "", "review a GitLab merge request, such as group/project!42, and post the findings on it")
 	modelURL := fs.String("model-url", "", "base URL of the model's API, such as http://localhost:11434/v1 (default $POLICE_MODEL_URL)")
 	model := fs.String("model", "", "the model's name at that API, such as qwen2.5-coder:7b (default $POLICE_MODEL)")
 	format := fs.String("format", "text", "output format: text or json")
@@ -61,6 +75,15 @@ func runReview(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("%w: review takes no arguments, got %q (use --file for a diff file)", errUsage, fs.Args())
+	}
+	// An empty --mr, as from an unset CI variable, must not fall back to a diff review.
+	mrGiven := false
+	fs.Visit(func(f *flag.Flag) { mrGiven = mrGiven || f.Name == "mr" })
+	if mrGiven && *mrRef == "" {
+		return fmt.Errorf("%w: --mr is empty; want one such as group/project!42", errUsage)
+	}
+	if *mrRef != "" && *file != "" {
+		return fmt.Errorf("%w: --mr and --file can't be used together: with --mr, the diff comes from GitLab", errUsage)
 	}
 
 	var write func(io.Writer, review.Result) error
@@ -84,6 +107,14 @@ func runReview(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		limit = d
 	}
 
+	var mr *mrTarget
+	if *mrRef != "" {
+		var err error
+		if mr, err = newMRTarget(*mrRef); err != nil {
+			return err
+		}
+	}
+
 	// The API key is read from the environment only, so it stays out of shell
 	// history and out of the process list.
 	cfg := openai.Config{
@@ -99,8 +130,8 @@ func runReview(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
 
-	// The clock starts before the diff is read, so the limit covers the whole
-	// run as a CI job sees it.
+	// The clock starts before the diff is read or fetched, so the limit covers
+	// the whole run as a CI job sees it.
 	reviewCtx := ctx
 	if limit > 0 {
 		var cancel context.CancelFunc
@@ -108,31 +139,22 @@ func runReview(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		defer cancel()
 	}
 
-	in := stdin
-	if *file != "" {
-		f, err := os.Open(*file)
-		if err != nil {
+	log := newLogger(stderr, *verbose)
+	r := &review.Reviewer{Model: client, Tests: *tests, Log: log}
+	var res review.Result
+	if mr != nil {
+		// The diff comes from GitLab, so stdin is never read.
+		res, err = mr.run(reviewCtx, r, cfg.Model)
+	} else {
+		var files []diff.FileDiff
+		if files, err = readDiff(*file, stdin); err != nil {
 			return err
 		}
-		defer f.Close()
-		in = f
-	} else if isCharDevice(stdin) {
-		// Nothing was piped in: without this, the review would sit waiting
-		// for someone to type a diff.
-		return fmt.Errorf("%w: no diff: pipe one in (git diff main | police review) or use --file", errUsage)
+		if len(files) == 0 {
+			log.Warn("the diff is empty: nothing to review")
+		}
+		res, err = r.Review(reviewCtx, files)
 	}
-	files, err := diff.Parse(in)
-	if err != nil {
-		return fmt.Errorf("reading the diff: %w", err)
-	}
-
-	log := newLogger(stderr, *verbose)
-	if len(files) == 0 {
-		log.Warn("the diff is empty: nothing to review")
-	}
-
-	r := review.Reviewer{Model: client, Tests: *tests, Log: log}
-	res, err := r.Review(reviewCtx, files)
 	// Only our own deadline gets the --timeout message: the parent's deadline and
 	// the client's per-attempt timeout also end in DeadlineExceeded.
 	if errors.Is(err, context.DeadlineExceeded) && reviewCtx.Err() != nil && ctx.Err() == nil {
@@ -141,6 +163,28 @@ func runReview(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	// Write what was found even if the review stopped early: a model error,
 	// a timeout or Ctrl-C partway through shouldn't throw away the findings so far.
 	return errors.Join(err, write(stdout, res))
+}
+
+// readDiff parses the diff in the file at path, or on stdin when path is "".
+func readDiff(path string, stdin io.Reader) ([]diff.FileDiff, error) {
+	in := stdin
+	if path != "" {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		in = f
+	} else if isCharDevice(stdin) {
+		// Nothing was piped in: without this, the review would sit waiting
+		// for someone to type a diff.
+		return nil, fmt.Errorf("%w: no diff: pipe one in (git diff main | police review) or use --file", errUsage)
+	}
+	files, err := diff.Parse(in)
+	if err != nil {
+		return nil, fmt.Errorf("reading the diff: %w", err)
+	}
+	return files, nil
 }
 
 // newLogger returns a logger that writes "level=INFO msg=..." lines to w, at

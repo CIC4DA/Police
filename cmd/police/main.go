@@ -6,7 +6,8 @@
 //
 // The commands are:
 //
-//	review   review a unified diff, such as the output of git diff
+//	review   review a unified diff, such as the output of git diff, or with
+//	         --mr group/project!42 a GitLab merge request, posting the findings on it
 //	version  print the version
 //	help     show this help
 //
@@ -15,6 +16,12 @@
 //	export POLICE_MODEL_URL=http://localhost:11434/v1
 //	export POLICE_MODEL=qwen2.5-coder:7b
 //	git diff main | police review
+//
+// To review a merge request and post the findings on it, with a token that has
+// the api scope in POLICE_GITLAB_TOKEN:
+//
+//	export POLICE_GITLAB_URL=https://gitlab.com
+//	police review --mr 'group/project!42'
 package main
 
 import (
@@ -45,7 +52,7 @@ var stopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 const usage = `Usage: police <command> [flags]
 
 Commands:
-	review		review a diff with a model
+	review		review a diff or a GitLab merge request with a model
 	version		print the version
 	help		show this help
 

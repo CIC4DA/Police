@@ -54,13 +54,16 @@ func fakeModel(t *testing.T, reply string) string {
 	return srv.URL + "/v1"
 }
 
-// noModelEnv clears the model and time limit settings a developer may have in
-// their shell, so only what a test sets counts.
+// noModelEnv clears the model, time limit and GitLab settings a developer's
+// shell or a CI job may have, so only what a test sets counts.
 func noModelEnv(t *testing.T) {
 	t.Setenv("POLICE_MODEL_URL", "")
 	t.Setenv("POLICE_MODEL", "")
 	t.Setenv("POLICE_MODEL_API_KEY", "")
 	t.Setenv("POLICE_TIMEOUT", "")
+	t.Setenv("POLICE_GITLAB_URL", "")
+	t.Setenv("POLICE_GITLAB_TOKEN", "")
+	t.Setenv("CI_SERVER_URL", "") // GitLab CI sets it in every job
 }
 
 // slowModel starts a model server that answers its first requests with replies,

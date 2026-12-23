@@ -1,0 +1,21 @@
+# Police: AI review of merge requests. See https://github.com/CIC4DA/Police#running-in-gitlab-ci
+police-review:
+  stage: test   # a default stage; override it if your stages: has no test
+  needs: []     # start at once: the review uses no other job's output
+  image: golang:1.26
+  rules:
+    - if: $CI_MERGE_REQUEST_EVENT_TYPE == "merge_train"
+      when: never               # a merge train would wait for the review
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_STRATEGY: none          # Police reads everything through the API
+    GOTOOLCHAIN: auto           # fetch the Go version go.mod asks for if the image is older
+    POLICE_VERSION: latest      # set to the tag this file is included from
+    POLICE_TIMEOUT: 25m         # below the job timeout, so partial findings are still posted
+  interruptible: true           # a newer pipeline may cancel this review
+  resource_group: police-$CI_MERGE_REQUEST_PROJECT_ID-$CI_MERGE_REQUEST_IID   # one review per MR at a time
+  timeout: 30m
+  allow_failure: true           # a failed review is a warning, not a failed pipeline
+  script:
+    - go install github.com/CIC4DA/police/cmd/police@${POLICE_VERSION}
+    - police review --mr "${CI_MERGE_REQUEST_PROJECT_PATH}!${CI_MERGE_REQUEST_IID}"
