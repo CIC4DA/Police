@@ -79,6 +79,7 @@ For a small change (one file, no change in behaviour) you may skip steps 2 to 7 
 - Never ignore critical review findings.
 - Never report success when an acceptance criterion fails or could not be verified.
 - Ask for human approval before destructive operations.
+- Agents share one scratchpad: each agent works in its own fresh `mktemp -d` folder, and never deletes a folder it did not create.
 
 ### Project-specific rules
 
