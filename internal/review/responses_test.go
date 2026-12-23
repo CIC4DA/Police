@@ -20,7 +20,7 @@ import (
 // go test ./internal/review -run ... -capture (or -update), never with ./...
 var (
 	capture = flag.Bool("capture", false, "send the capture fixtures to the model at POLICE_TEST_OLLAMA and save its replies")
-	update  = flag.Bool("update", false, "rewrite the .golden.json files in testdata/responses")
+	update  = flag.Bool("update", false, "rewrite the golden files in testdata/responses and testdata/mr")
 )
 
 // responsesDir holds model replies, real and hand-made. A reply's name says
