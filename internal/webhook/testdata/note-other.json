@@ -1,0 +1,64 @@
+{
+  "object_kind": "note",
+  "event_type": "note",
+  "user": {
+    "id": 44,
+    "name": "Sam Sample",
+    "username": "sam",
+    "avatar_url": "https://gitlab.example/uploads/-/system/user/avatar/44/avatar.png",
+    "email": "[REDACTED]"
+  },
+  "project_id": 12,
+  "project": {
+    "id": 12,
+    "name": "Shop",
+    "web_url": "https://gitlab.example/group/shop",
+    "namespace": "group",
+    "path_with_namespace": "group/shop",
+    "default_branch": "main"
+  },
+  "object_attributes": {
+    "author_id": 44,
+    "created_at": "2026-12-02 14:10:42 UTC",
+    "discussion_id": "0b9a8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+    "id": 9302,
+    "note": "Looks good to me. Could the total round to cents?",
+    "noteable_id": 501,
+    "noteable_type": "MergeRequest",
+    "project_id": 12,
+    "system": false,
+    "type": null,
+    "updated_at": "2026-12-02 14:10:42 UTC",
+    "url": "https://gitlab.example/group/shop/-/merge_requests/7#note_9302",
+    "action": "create"
+  },
+  "repository": {
+    "name": "Shop",
+    "url": "git@gitlab.example:group/shop.git",
+    "description": "A synthetic project for tests.",
+    "homepage": "https://gitlab.example/group/shop"
+  },
+  "merge_request": {
+    "id": 501,
+    "iid": 7,
+    "title": "Add a cart and its total",
+    "source_branch": "add-cart",
+    "target_branch": "main",
+    "draft": false,
+    "work_in_progress": false,
+    "state": "opened",
+    "url": "https://gitlab.example/group/shop/-/merge_requests/7",
+    "last_commit": {
+      "id": "8c7b6a5948372615a4b3c2d1e0f9a8b7c6d5e4f3",
+      "message": "Total the cart\n",
+      "title": "Total the cart",
+      "timestamp": "2026-12-02T11:39:58+00:00",
+      "url": "https://gitlab.example/group/shop/-/commit/8c7b6a5948372615a4b3c2d1e0f9a8b7c6d5e4f3",
+      "author": {
+        "name": "Jane Example",
+        "email": "jane@example.com"
+      }
+    },
+    "labels": []
+  }
+}

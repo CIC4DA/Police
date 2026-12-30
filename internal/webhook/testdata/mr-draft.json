@@ -1,0 +1,66 @@
+{
+  "object_kind": "merge_request",
+  "event_type": "merge_request",
+  "user": {
+    "id": 44,
+    "name": "Sam Sample",
+    "username": "sam",
+    "avatar_url": "https://gitlab.example/uploads/-/system/user/avatar/44/avatar.png",
+    "email": "[REDACTED]"
+  },
+  "project": {
+    "id": 12,
+    "name": "Shop",
+    "web_url": "https://gitlab.example/group/shop",
+    "namespace": "group",
+    "path_with_namespace": "group/shop",
+    "default_branch": "main"
+  },
+  "object_attributes": {
+    "id": 503,
+    "iid": 9,
+    "title": "Draft: Add a wishlist",
+    "source_branch": "wishlist",
+    "target_branch": "main",
+    "draft": true,
+    "work_in_progress": true,
+    "state_id": 1,
+    "state": "opened",
+    "updated_at": "2026-12-03 16:30:45 UTC",
+    "url": "https://gitlab.example/group/shop/-/merge_requests/9",
+    "last_commit": {
+      "id": "1e2d3c4b5a6978877665544332211000ffeeddcc",
+      "message": "Add a wishlist\n",
+      "title": "Add a wishlist",
+      "timestamp": "2026-12-03T15:01:12+00:00",
+      "url": "https://gitlab.example/group/shop/-/commit/1e2d3c4b5a6978877665544332211000ffeeddcc",
+      "author": {
+        "name": "Sam Sample",
+        "email": "sam@example.com"
+      }
+    },
+    "labels": [],
+    "action": "update"
+  },
+  "labels": [],
+  "changes": {
+    "draft": {
+      "previous": false,
+      "current": true
+    },
+    "title": {
+      "previous": "Add a wishlist",
+      "current": "Draft: Add a wishlist"
+    },
+    "updated_at": {
+      "previous": "2026-12-03 16:22:07 UTC",
+      "current": "2026-12-03 16:30:45 UTC"
+    }
+  },
+  "repository": {
+    "name": "Shop",
+    "url": "git@gitlab.example:group/shop.git",
+    "description": "A synthetic project for tests.",
+    "homepage": "https://gitlab.example/group/shop"
+  }
+}

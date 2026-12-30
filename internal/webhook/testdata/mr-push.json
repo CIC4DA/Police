@@ -1,0 +1,62 @@
+{
+  "object_kind": "merge_request",
+  "event_type": "merge_request",
+  "user": {
+    "id": 31,
+    "name": "Jane Example",
+    "username": "jane",
+    "avatar_url": "https://gitlab.example/uploads/-/system/user/avatar/31/avatar.png",
+    "email": "[REDACTED]"
+  },
+  "project": {
+    "id": 12,
+    "name": "Shop",
+    "web_url": "https://gitlab.example/group/shop",
+    "namespace": "group",
+    "path_with_namespace": "group/shop",
+    "default_branch": "main"
+  },
+  "object_attributes": {
+    "id": 501,
+    "iid": 7,
+    "title": "Add a cart",
+    "description": "Adds a cart to the shop.",
+    "source_branch": "add-cart",
+    "target_branch": "main",
+    "draft": false,
+    "work_in_progress": false,
+    "state_id": 1,
+    "state": "opened",
+    "merge_status": "unchecked",
+    "detailed_merge_status": "checking",
+    "updated_at": "2026-12-02 11:40:19 UTC",
+    "url": "https://gitlab.example/group/shop/-/merge_requests/7",
+    "last_commit": {
+      "id": "8c7b6a5948372615a4b3c2d1e0f9a8b7c6d5e4f3",
+      "message": "Total the cart\n",
+      "title": "Total the cart",
+      "timestamp": "2026-12-02T11:39:58+00:00",
+      "url": "https://gitlab.example/group/shop/-/commit/8c7b6a5948372615a4b3c2d1e0f9a8b7c6d5e4f3",
+      "author": {
+        "name": "Jane Example",
+        "email": "jane@example.com"
+      }
+    },
+    "labels": [],
+    "oldrev": "4f1d2c3b5a69788796a5b4c3d2e1f00112233445",
+    "action": "update"
+  },
+  "labels": [],
+  "changes": {
+    "updated_at": {
+      "previous": "2026-12-01 09:15:02 UTC",
+      "current": "2026-12-02 11:40:19 UTC"
+    }
+  },
+  "repository": {
+    "name": "Shop",
+    "url": "git@gitlab.example:group/shop.git",
+    "description": "A synthetic project for tests.",
+    "homepage": "https://gitlab.example/group/shop"
+  }
+}
