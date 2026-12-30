@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -9,10 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"time"
 
 	"github.com/CIC4DA/police/internal/diff"
-	"github.com/CIC4DA/police/internal/llm/openai"
 	"github.com/CIC4DA/police/internal/review"
 )
 
@@ -43,6 +40,10 @@ With --timeout or POLICE_TIMEOUT, such as 25m, the review stops after that
 long, prints what it found so far and exits with 1. Ctrl-C, or the SIGTERM
 that CI sends to stop a job, does the same. With --mr, the findings so far
 are posted too.
+
+For a model or GitLab behind a private CA, set POLICE_CA_BUNDLE to a PEM
+file of its CA certificates; they are trusted as well as the system's.
+HTTP_PROXY, HTTPS_PROXY and NO_PROXY are honoured.
 
 Flags:
 `
@@ -96,38 +97,27 @@ func runReview(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return fmt.Errorf("%w: --format must be text or json, got %q", errUsage, *format)
 	}
 
-	// A flag wins over the environment; cmp.Or returns the first non-empty one.
-	// An empty or 0 timeout means no limit, as before the flag existed.
-	var limit time.Duration
-	if value := cmp.Or(*timeout, os.Getenv("POLICE_TIMEOUT")); value != "" {
-		d, err := time.ParseDuration(value)
-		if err != nil || d < 0 {
-			return fmt.Errorf("%w: --timeout must be a duration such as 25m, got %q", errUsage, value)
-		}
-		limit = d
+	limit, err := parseTimeout(*timeout)
+	if err != nil {
+		return err
+	}
+
+	// Read before newMRTarget, since the GitLab client needs it as well as the model's.
+	hc, err := httpClient()
+	if err != nil {
+		return err
 	}
 
 	var mr *mrTarget
 	if *mrRef != "" {
-		var err error
-		if mr, err = newMRTarget(*mrRef); err != nil {
+		if mr, err = newMRTarget(*mrRef, hc); err != nil {
 			return err
 		}
 	}
 
-	// The API key is read from the environment only, so it stays out of shell
-	// history and out of the process list.
-	cfg := openai.Config{
-		BaseURL: cmp.Or(*modelURL, os.Getenv("POLICE_MODEL_URL")),
-		Model:   cmp.Or(*model, os.Getenv("POLICE_MODEL")),
-		APIKey:  os.Getenv("POLICE_MODEL_API_KEY"),
-	}
-	if cfg.BaseURL == "" || cfg.Model == "" {
-		return fmt.Errorf("%w: no model: set --model-url and --model, or POLICE_MODEL_URL and POLICE_MODEL", errUsage)
-	}
-	client, err := openai.New(cfg)
+	client, modelName, err := newModel(*modelURL, *model, hc)
 	if err != nil {
-		return fmt.Errorf("%w: %w", errUsage, err)
+		return err
 	}
 
 	// The clock starts before the diff is read or fetched, so the limit covers
@@ -144,7 +134,7 @@ func runReview(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	var res review.Result
 	if mr != nil {
 		// The diff comes from GitLab, so stdin is never read.
-		res, err = mr.run(reviewCtx, r, cfg.Model)
+		res, err = mr.run(reviewCtx, r, modelName)
 	} else {
 		var files []diff.FileDiff
 		if files, err = readDiff(*file, stdin); err != nil {

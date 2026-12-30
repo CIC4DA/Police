@@ -364,7 +364,7 @@ type mrSummary struct {
 }
 
 // summaryBody is the Markdown of the merge request's summary note. It never
-// holds error text, which can name internal hosts; the job log has the errors.
+// holds error text, which can name internal hosts; Police's log has the errors.
 func summaryBody(s mrSummary) string {
 	reviewed := "Reviewed"
 	if s.HeadSHA != "" {
@@ -418,10 +418,10 @@ func summaryBody(s mrSummary) string {
 		parts = append(parts, b.String())
 	}
 	if s.StoppedEarly {
-		parts = append(parts, "**Stopped early:** not every file was reviewed. See the CI job log.")
+		parts = append(parts, "**Stopped early:** not every file was reviewed. See Police's log.")
 	}
 	if s.PostFailed {
-		parts = append(parts, "**Some comments could not be posted.** See the CI job log.")
+		parts = append(parts, "**Some comments could not be posted.** See Police's log.")
 	}
 	return strings.Join(parts, "\n\n") + "\n"
 }

@@ -14,4 +14,4 @@ Reviewed `01234567` with `qwen2.5-coder:7b`: 5 changed files, 3 skipped.
 
 </details>
 
-**Stopped early:** not every file was reviewed. See the CI job log.
+**Stopped early:** not every file was reviewed. See Police's log.

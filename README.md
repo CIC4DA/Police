@@ -59,6 +59,9 @@ Useful flags (`./police review -h` lists them all):
 `POLICE_TIMEOUT`, such as `25m`, limits how long a review runs when `--timeout` isn't
 given. Unset or `0` means no limit. A limit set as a GitLab group or project variable
 wins over a job's own `variables:`, so a job switches it off with `--timeout 0`.
+`POLICE_CA_BUNDLE`, if set, names a PEM file of extra CA certificates, trusted as well as
+the system's, for a GitLab or model endpoint behind a private CA. `HTTP_PROXY`,
+`HTTPS_PROXY` and `NO_PROXY` are honoured.
 Police skips files it can't usefully review and says why: binary, deleted, lock,
 vendored, minified, generated, test and very large files.
 
@@ -152,6 +155,8 @@ parent project for a merge request from a fork exposes them to the fork's author
 That is why the token should be a Reporter's and nothing more.
 
 GitLab's address comes from `CI_SERVER_URL`; set `POLICE_GITLAB_URL` only to use another.
+If GitLab or the model uses a certificate from a private CA, add `POLICE_CA_BUNDLE` as a
+variable of type File holding that CA's PEM certificates.
 
 **The runner must reach the model.** gitlab.com's shared runners can't reach a model on
 your own machine: use a self-hosted runner next to the model, or a hosted API. The runner

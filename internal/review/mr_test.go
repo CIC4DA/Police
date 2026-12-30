@@ -2,6 +2,7 @@ package review
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -46,6 +47,8 @@ type fakePlatform struct {
 	diff    MRDiff
 	diffErr error
 
+	duringDiff func() // run inside Diff, as a newer push could arrive while it is fetched
+
 	already        int    // comments PostComments finds already on the merge request; it posts the rest
 	postErr        error  // returned with the count, as after a failure part-way through
 	duringComments func() // run inside PostComments, after its ctx is recorded
@@ -77,6 +80,9 @@ func (p *fakePlatform) File(ctx context.Context, ref MRRef, branch, path string)
 
 func (p *fakePlatform) Diff(ctx context.Context, ref MRRef) (MRDiff, error) {
 	p.calls, p.refs = append(p.calls, "Diff"), append(p.refs, ref)
+	if p.duringDiff != nil {
+		p.duringDiff()
+	}
 	return p.diff, p.diffErr
 }
 
@@ -355,6 +361,53 @@ func TestMRReviewDraftAllowed(t *testing.T) {
 		t.Errorf("comments on %v, result %+v; want a.go:3 posted", got, res)
 	}
 	checkSummary(t, p, defaultSummary(func(s *mrSummary) { s.Changed, s.Posted = 2, 1 }))
+}
+
+// TestMRReviewDrafts checks that MRReview.Drafts reviews a draft that
+// skip_drafts would skip, and overrides nothing else: enabled: false still wins.
+func TestMRReviewDrafts(t *testing.T) {
+	tests := []struct {
+		name     string
+		draft    bool // the merge request is a draft
+		drafts   bool // MRReview.Drafts
+		config   string
+		fileErr  error
+		reviewed bool
+	}{
+		{name: "draft, empty .police.yml", draft: true},
+		{name: "draft, empty .police.yml, Drafts", draft: true, drafts: true, reviewed: true},
+		{name: "draft, no .police.yml, Drafts", draft: true, drafts: true, fileErr: ErrNotFound, reviewed: true},
+		{name: "draft, skip_drafts true", draft: true, config: "review:\n  skip_drafts: true\n"},
+		{name: "draft, skip_drafts true, Drafts", draft: true, drafts: true, config: "review:\n  skip_drafts: true\n", reviewed: true},
+		{name: "draft, disabled, Drafts", draft: true, drafts: true, config: "enabled: false\n"},
+		{name: "ready, disabled, Drafts", drafts: true, config: "enabled: false\n"},
+		{name: "ready, Drafts", drafts: true, reviewed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newPlatform(t, twoFiles)
+			p.mr.Draft, p.config, p.fileErr = tt.draft, tt.config, tt.fileErr
+			m := &fakeModel{replies: []fakeReply{{text: onLine3}, {text: noFindings}}}
+
+			res, err := (&MRReview{Reviewer: &Reviewer{Model: m}, Platform: p, ModelName: mrModel, Drafts: tt.drafts}).Run(context.Background(), mrRef)
+			if err != nil {
+				t.Fatalf("err = %v, want nil", err)
+			}
+			if !tt.reviewed {
+				if want := []string{"MergeRequest", "File"}; !slices.Equal(p.calls, want) || len(m.reqs) != 0 || len(res.Findings) != 0 {
+					t.Errorf("calls = %v, %d model requests, result %+v; want %v and nothing reviewed", p.calls, len(m.reqs), res, want)
+				}
+				return
+			}
+			if want := []string{"MergeRequest", "File", "Diff", "PostComments", "PostSummary"}; !slices.Equal(p.calls, want) || len(m.reqs) != 2 {
+				t.Errorf("calls = %v after %d model requests, want %v after 2", p.calls, len(m.reqs), want)
+			}
+			if got := commentPlaces(p.comments); !slices.Equal(got, []string{"a.go:3"}) || len(res.Findings) != 1 {
+				t.Errorf("comments on %v, result %+v; want a.go:3 posted", got, res)
+			}
+			checkSummary(t, p, defaultSummary(func(s *mrSummary) { s.Changed, s.Posted = 2, 1 }))
+		})
+	}
 }
 
 // ignoreDiff has three files the reviewer reviews (a.go, b.go, and src/b.go,
@@ -696,6 +749,270 @@ func TestMRReviewCancelledWhilePosting(t *testing.T) {
 	checkCallerCtx(t, "PostComments", p.commentsCtx)
 	checkFreshCtx(t, "PostSummary", p.summaryCtx, start, end)
 	checkSummary(t, p, defaultSummary(func(s *mrSummary) { s.Changed, s.Posted, s.PostFailed = 2, 1, true }))
+}
+
+// cancelAfterRequest cancels the review's ctx once the model has answered its
+// nth request, so the review itself finishes.
+type cancelAfterRequest struct {
+	*fakeModel
+	n      int
+	cancel func()
+}
+
+func (m cancelAfterRequest) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
+	resp, err := m.fakeModel.Complete(ctx, req)
+	if len(m.reqs) == m.n {
+		m.cancel()
+	}
+	return resp, err
+}
+
+// cancelAt arranges for cancel to be called at one point of a review of
+// twoFiles, and returns the model to review with.
+type cancelAt func(p *fakePlatform, m *fakeModel, cancel func()) Model
+
+var (
+	beforeRun cancelAt = func(_ *fakePlatform, m *fakeModel, cancel func()) Model {
+		cancel()
+		return m
+	}
+	whileFetchingDiff cancelAt = func(p *fakePlatform, m *fakeModel, cancel func()) Model {
+		p.duringDiff = cancel
+		return m
+	}
+	// A real platform's fetch fails once its ctx is cancelled.
+	whileFetchingDiffFails cancelAt = func(p *fakePlatform, m *fakeModel, cancel func()) Model {
+		p.duringDiff, p.diffErr = cancel, context.Canceled
+		return m
+	}
+	duringReview cancelAt = func(_ *fakePlatform, m *fakeModel, cancel func()) Model {
+		return cancelOnRequest{m, 2, cancel}
+	}
+	afterLastReply cancelAt = func(_ *fakePlatform, m *fakeModel, cancel func()) Model {
+		return cancelAfterRequest{m, 2, cancel}
+	}
+	whilePosting cancelAt = func(p *fakePlatform, m *fakeModel, cancel func()) Model {
+		p.duringComments = cancel
+		return m
+	}
+	whilePostingFails cancelAt = func(p *fakePlatform, m *fakeModel, cancel func()) Model {
+		p.duringComments, p.postErr = cancel, context.Canceled
+		return m
+	}
+)
+
+// TestMRReviewSuperseded checks that once the review's ctx is cancelled with
+// ErrSuperseded, at any of the points Run checks it, nothing more is posted
+// and the error says why.
+func TestMRReviewSuperseded(t *testing.T) {
+	fetched := []string{"MergeRequest", "File", "Diff"}
+	tests := []struct {
+		name      string
+		cause     error       // nil means ErrSuperseded itself
+		replies   []fakeReply // nil means a finding on a.go:3, then none on b.go
+		at        cancelAt
+		wantCalls []string // nil: any prefix of fetched
+		wantReqs  int
+	}{
+		{name: "before the run", at: beforeRun},
+		{name: "while fetching the diff", at: whileFetchingDiff, wantCalls: fetched},
+		{name: "while fetching the diff, which fails", at: whileFetchingDiffFails, wantCalls: fetched},
+		{name: "during the review", at: duringReview, wantCalls: fetched, wantReqs: 2},
+		{name: "after the last reply", at: afterLastReply, wantCalls: fetched, wantReqs: 2},
+		{name: "after the last reply, with nothing to comment on", at: afterLastReply,
+			replies: []fakeReply{{text: noFindings}, {text: noFindings}}, wantCalls: fetched, wantReqs: 2},
+		{name: "while posting comments", at: whilePosting,
+			wantCalls: []string{"MergeRequest", "File", "Diff", "PostComments"}, wantReqs: 2},
+		{name: "while posting comments, which fail", at: whilePostingFails,
+			wantCalls: []string{"MergeRequest", "File", "Diff", "PostComments"}, wantReqs: 2},
+		{name: "wrapped cause, during the review", at: duringReview,
+			cause: fmt.Errorf("push %s: %w", strings.Repeat("d", 40), ErrSuperseded), wantCalls: fetched, wantReqs: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancelCause := context.WithCancelCause(context.WithValue(context.Background(), ctxKey{}, "tagged"))
+			defer cancelCause(nil)
+			cause := cmp.Or(tt.cause, ErrSuperseded)
+			replies := tt.replies
+			if replies == nil {
+				replies = []fakeReply{{text: onLine3}, {text: noFindings}}
+			}
+			p := newPlatform(t, twoFiles)
+			fm := &fakeModel{replies: replies}
+
+			res, err := runMR(ctx, p, tt.at(p, fm, func() { cancelCause(cause) }))
+			if !errors.Is(err, ErrSuperseded) {
+				t.Errorf("err = %v, want it to match ErrSuperseded", err)
+			}
+			// Non-nil, so the JSON output says [] rather than null.
+			if res.Findings == nil || res.Skipped == nil || len(res.Findings)+len(res.Skipped) != 0 {
+				t.Errorf("result = %#v, want empty, non-nil lists", res)
+			}
+			if len(p.summaries) != 0 {
+				t.Errorf("%d summaries posted, want none:\n%s", len(p.summaries), p.summaries[0])
+			}
+			if tt.wantCalls == nil {
+				if len(p.calls) > len(fetched) || !slices.Equal(p.calls, fetched[:len(p.calls)]) {
+					t.Errorf("calls = %v, want no more than %v", p.calls, fetched)
+				}
+			} else if !slices.Equal(p.calls, tt.wantCalls) {
+				t.Errorf("calls = %v, want %v", p.calls, tt.wantCalls)
+			}
+			if len(fm.reqs) != tt.wantReqs {
+				t.Errorf("%d model requests, want %d", len(fm.reqs), tt.wantReqs)
+			}
+		})
+	}
+}
+
+// TestMRReviewOtherCancel checks that a ctx cancelled any way but with
+// ErrSuperseded, as by a shutdown, still posts the findings so far and a
+// summary, on a fresh ctx, at each point where Run looks for ErrSuperseded.
+func TestMRReviewOtherCancel(t *testing.T) {
+	causes := []struct {
+		name  string
+		cause error // nil: a plain cancel
+	}{
+		{name: "plain cancel"},
+		{name: "shutdown", cause: errors.New("queue: shutting down")},
+	}
+	points := []struct {
+		name          string
+		at            cancelAt
+		wantErr       error // nil: no error
+		comments      []string
+		freshComments bool // PostComments runs on a fresh ctx, not the caller's
+		s             func(*mrSummary)
+	}{
+		{name: "while fetching the diff", at: whileFetchingDiff, wantErr: context.Canceled, comments: []string{},
+			s: func(s *mrSummary) { s.Changed, s.StoppedEarly = 2, true }},
+		{name: "during the review", at: duringReview, wantErr: context.Canceled, comments: []string{"a.go:3"}, freshComments: true,
+			s: func(s *mrSummary) { s.Changed, s.Posted, s.StoppedEarly = 2, 1, true }},
+		// The review finished, so nothing was lost and it isn't an error.
+		{name: "after the last reply", at: afterLastReply, comments: []string{"a.go:3"}, freshComments: true,
+			s: func(s *mrSummary) { s.Changed, s.Posted = 2, 1 }},
+		{name: "while posting comments", at: whilePostingFails, wantErr: context.Canceled, comments: []string{"a.go:3"},
+			s: func(s *mrSummary) { s.Changed, s.Posted, s.PostFailed = 2, 1, true }},
+	}
+	for _, c := range causes {
+		for _, pt := range points {
+			t.Run(c.name+"/"+pt.name, func(t *testing.T) {
+				ctx, cancelCause := context.WithCancelCause(context.WithValue(context.Background(), ctxKey{}, "tagged"))
+				defer cancelCause(nil)
+				p := newPlatform(t, twoFiles)
+				m := pt.at(p, &fakeModel{replies: []fakeReply{{text: onLine3}, {text: noFindings}}}, func() { cancelCause(c.cause) })
+
+				start := time.Now()
+				_, err := runMR(ctx, p, m)
+				end := time.Now()
+				if !errors.Is(err, pt.wantErr) || errors.Is(err, ErrSuperseded) {
+					t.Errorf("err = %v, want %v and not ErrSuperseded", err, pt.wantErr)
+				}
+				if got := commentPlaces(p.comments); !slices.Equal(got, pt.comments) {
+					t.Errorf("comments on %v, want %v", got, pt.comments)
+				}
+				checkSummary(t, p, defaultSummary(pt.s))
+				checkFreshCtx(t, "PostSummary", p.summaryCtx, start, end)
+				if pt.freshComments {
+					checkFreshCtx(t, "PostComments", p.commentsCtx, start, end)
+				}
+			})
+		}
+	}
+}
+
+// TestPostContext checks the ctx each post runs on: the caller's while it is
+// live, a fresh one with a deadline of its own once it ended any other way,
+// and the superseded ctx itself, so no post goes out for an old head.
+func TestPostContext(t *testing.T) {
+	tagged := func() context.Context { return context.WithValue(context.Background(), ctxKey{}, "tagged") }
+	cancelledWith := func(cause error) context.Context {
+		ctx, cancel := context.WithCancelCause(tagged())
+		cancel(cause)
+		return ctx
+	}
+	const (
+		same       = "same"       // ctx itself, still live
+		superseded = "superseded" // ctx itself, still cancelled
+		fresh      = "fresh"      // a live ctx with ctx's values and postTimeout to run
+	)
+	tests := []struct {
+		name string
+		ctx  func(t *testing.T) context.Context
+		want string
+	}{
+		{name: "live", want: same, ctx: func(t *testing.T) context.Context {
+			ctx, cancel := context.WithCancel(tagged())
+			t.Cleanup(cancel)
+			return ctx
+		}},
+		{name: "live with a deadline", want: same, ctx: func(t *testing.T) context.Context {
+			ctx, cancel := context.WithTimeout(tagged(), time.Hour)
+			t.Cleanup(cancel)
+			return ctx
+		}},
+		{name: "superseded", want: superseded, ctx: func(t *testing.T) context.Context { return cancelledWith(ErrSuperseded) }},
+		{name: "superseded, wrapped", want: superseded, ctx: func(t *testing.T) context.Context {
+			return cancelledWith(fmt.Errorf("push %s: %w", strings.Repeat("d", 40), ErrSuperseded))
+		}},
+		{name: "parent superseded", want: superseded, ctx: func(t *testing.T) context.Context {
+			ctx, cancel := context.WithCancel(cancelledWith(ErrSuperseded))
+			t.Cleanup(cancel)
+			return ctx
+		}},
+		{name: "plain cancel", want: fresh, ctx: func(t *testing.T) context.Context {
+			ctx, cancel := context.WithCancel(tagged())
+			cancel()
+			return ctx
+		}},
+		{name: "shutdown", want: fresh, ctx: func(t *testing.T) context.Context { return cancelledWith(errors.New("queue: shutting down")) }},
+		{name: "deadline passed", want: fresh, ctx: func(t *testing.T) context.Context {
+			ctx, cancel := context.WithDeadline(tagged(), time.Now().Add(-time.Second))
+			t.Cleanup(cancel)
+			return ctx
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := tt.ctx(t)
+			wantDeadline, _ := ctx.Deadline()
+			start := time.Now()
+			got, cancel := postContext(ctx)
+			end := time.Now()
+			if cancel == nil {
+				t.Fatal("CancelFunc is nil")
+			}
+			deadline, _ := got.Deadline()
+
+			switch tt.want {
+			case same:
+				if got != ctx || got.Err() != nil || !deadline.Equal(wantDeadline) {
+					t.Errorf("got a different ctx (err %v, deadline %v), want the caller's, live, with deadline %v", got.Err(), deadline, wantDeadline)
+				}
+				// Each post calls it, so it must leave the caller's ctx alone.
+				cancel()
+				if ctx.Err() != nil {
+					t.Errorf("the CancelFunc cancelled the caller's ctx: %v", ctx.Err())
+				}
+			case superseded:
+				if got != ctx || got.Err() == nil || !errors.Is(context.Cause(got), ErrSuperseded) {
+					t.Errorf("got ctx err %v, cause %v; want the caller's ctx, done, with cause ErrSuperseded", got.Err(), context.Cause(got))
+				}
+				cancel()
+			case fresh:
+				if got.Err() != nil || got.Value(ctxKey{}) != "tagged" {
+					t.Errorf("got ctx err %v, value %v; want a live ctx with the caller's values", got.Err(), got.Value(ctxKey{}))
+				}
+				if deadline.Before(start.Add(wantPostTimeout)) || deadline.After(end.Add(wantPostTimeout)) {
+					t.Errorf("deadline %v, want %v after a moment between %v and %v", deadline, wantPostTimeout, start, end)
+				}
+				cancel()
+				if got.Err() == nil {
+					t.Error("the CancelFunc left the fresh ctx live")
+				}
+			}
+		})
+	}
 }
 
 // TestMRReviewSettingsErrors checks that only a missing .police.yml falls back

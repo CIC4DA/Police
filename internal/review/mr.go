@@ -13,17 +13,33 @@ import (
 	"github.com/CIC4DA/police/internal/diff"
 )
 
+// ErrSuperseded is the cause a caller cancels a review's ctx with, through
+// context.WithCancelCause, when a newer push makes the review stale. Run then
+// posts nothing more.
+var ErrSuperseded = errors.New("review: superseded by a newer push")
+
 // postTimeout bounds each post made after the review's ctx is done, so findings
 // from a review cut short by a timeout or SIGTERM still reach the merge request.
 const postTimeout = 30 * time.Second
 
-// postContext returns ctx while it is live, and otherwise a fresh context that
-// lasts postTimeout. The caller must call the CancelFunc.
+// postContext returns ctx while it is live or superseded, so a late post fails
+// rather than posting for an old head, and otherwise a fresh context that lasts
+// postTimeout. The caller must call the CancelFunc.
 func postContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if ctx.Err() == nil {
+	if ctx.Err() == nil || errors.Is(context.Cause(ctx), ErrSuperseded) {
 		return ctx, func() {}
 	}
 	return context.WithTimeout(context.WithoutCancel(ctx), postTimeout)
+}
+
+// superseded reports whether ctx was cancelled with ErrSuperseded, logging it
+// when so. Pass the review's own ctx: postContext's WithoutCancel drops the cause.
+func superseded(ctx context.Context, log *slog.Logger) bool {
+	if !errors.Is(context.Cause(ctx), ErrSuperseded) {
+		return false
+	}
+	log.Info("not posting: a newer push superseded the review")
+	return true
 }
 
 // MRReview reviews a merge request and posts the findings on it: inline
@@ -33,6 +49,7 @@ type MRReview struct {
 	Reviewer  *Reviewer // its Log, if set, gets the flow's progress too
 	Platform  Platform
 	ModelName string // shown in the summary
+	Drafts    bool   // review even a draft when skip_drafts is set, as for an explicit request
 }
 
 // Run reviews the merge request ref with the settings in the .police.yml on
@@ -43,6 +60,11 @@ type MRReview struct {
 // posting: the findings so far are posted with a summary that says the review
 // stopped early, and the error is returned with them. With no comments to
 // post, only the summary is posted.
+//
+// A ctx cancelled with the cause ErrSuperseded is the exception. Run checks
+// for it after fetching the diff, after the review and before the summary;
+// once it sees it, Run makes no more Platform calls, so it posts nothing more,
+// and returns an empty Result with the cause, which matches ErrSuperseded.
 //
 // The Result holds the findings chosen for comments, most serious first, and
 // every file that wasn't reviewed.
@@ -68,12 +90,16 @@ func (m *MRReview) Run(ctx context.Context, ref MRRef) (Result, error) {
 		log.Info("not reviewing: reviews are turned off in " + config.FileName)
 		return none, nil
 	}
-	if mr.Draft && cfg.SkipDrafts {
+	if mr.Draft && cfg.SkipDrafts && !m.Drafts {
 		log.Info("not reviewing: the merge request is a draft")
 		return none, nil
 	}
 
 	d, err := m.Platform.Diff(ctx, ref)
+	// Ahead of err: a fetch cut short by a newer push is not a failure to report.
+	if superseded(ctx, log) {
+		return none, context.Cause(ctx)
+	}
 	if err != nil {
 		return none, fmt.Errorf("review: fetching the diff: %w", err)
 	}
@@ -89,6 +115,9 @@ func (m *MRReview) Run(ctx context.Context, ref MRRef) (Result, error) {
 		files = append(files, f)
 	}
 	res, reviewErr := m.Reviewer.Review(ctx, files)
+	if superseded(ctx, log) {
+		return none, context.Cause(ctx)
+	}
 	skipped = append(skipped, res.Skipped...)
 
 	kept, below, overCap := filterFindings(res.Findings, cfg)
@@ -133,6 +162,9 @@ func (m *MRReview) Run(ctx context.Context, ref MRRef) (Result, error) {
 		StoppedEarly:   reviewErr != nil,
 		PostFailed:     postErr != nil,
 	})
+	if superseded(ctx, log) {
+		return none, context.Cause(ctx)
+	}
 	// Decided afresh, so a ctx that ended while the comments were posted, or their
 	// own timeout running out, doesn't leave the merge request a stale summary.
 	summaryCtx, cancel := postContext(ctx)
