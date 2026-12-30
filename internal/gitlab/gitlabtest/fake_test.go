@@ -3,6 +3,7 @@ package gitlabtest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -280,6 +281,90 @@ func TestRefsFaults(t *testing.T) {
 		if _, _, body := do(t, s, "GET", mr2, Token, "", ""); !strings.Contains(body, want) || !strings.Contains(body, refs.BaseSHA) {
 			t.Errorf("GET %d: %s, want %s and the base SHA", i+1, body, want)
 		}
+	}
+}
+
+func TestPush(t *testing.T) {
+	s := New(t)
+	before := []File{{OldPath: "a.go", NewPath: "a.go", Diff: "@@ -1 +1,2 @@\n package a\n+var x = 1\n"}}
+	s.AddMR(proj, 1, MR{Title: "T", Draft: true, Refs: refs, Files: before})
+	theirs := s.AddNote(proj, 1, 99, "theirs")
+	inline := s.AddDiscussion(proj, 1, Discussion{Notes: []Note{{Body: "on a line", Position: &Position{HeadSHA: refs.HeadSHA}}}})
+
+	after := []File{{OldPath: "a.go", NewPath: "a.go", Diff: "@@ -1 +1,3 @@\n package a\n+var x = 1\n+var y = 2\n"}}
+	head := s.Push(proj, 1, after)
+	after[0].Diff = "changed by the caller" // the server must hold its own copy
+
+	if head == refs.HeadSHA || len(head) != 40 || strings.Trim(head, "0123456789abcdef") != "" {
+		t.Errorf("head = %q, want a new 40-hex-digit SHA", head)
+	}
+	want := review.DiffRefs{BaseSHA: refs.BaseSHA, StartSHA: refs.StartSHA, HeadSHA: head}
+	if got := s.Refs(proj, 1); got != want {
+		t.Errorf("refs = %+v, want %+v", got, want)
+	}
+
+	ds := s.Discussions(proj, 1)
+	if len(ds) != 2 || ds[0].Notes[0].ID != theirs || ds[1].ID != inline.ID || ds[1].Notes[0].Position.HeadSHA != refs.HeadSHA {
+		t.Errorf("discussions after the push = %+v, want both kept as they were", ds)
+	}
+
+	mrPath := "/api/v4/projects/group%2Fsub%2Fproject/merge_requests/1"
+	_, _, body := do(t, s, "GET", mrPath, Token, "", "")
+	if !strings.Contains(body, `"sha":"`+head+`"`) || !strings.Contains(body, `"head_sha":"`+head+`"`) || !strings.Contains(body, `"draft":true`) {
+		t.Errorf("GET the merge request = %s, want head %s and still a draft", body, head)
+	}
+	_, _, body = do(t, s, "GET", mrPath+"/diffs", Token, "", "")
+	var files []File
+	if err := json.Unmarshal([]byte(body), &files); err != nil || len(files) != 1 || !strings.Contains(files[0].Diff, "+var y = 2") {
+		t.Errorf("GET diffs = %s (err %v), want the pushed diff", body, err)
+	}
+
+	// A comment must now name the new head and a line of the new diff.
+	line := 3
+	pos := Position{PositionType: "text", BaseSHA: refs.BaseSHA, StartSHA: refs.StartSHA, HeadSHA: refs.HeadSHA, OldPath: "a.go", NewPath: "a.go", NewLine: &line}
+	post := func(p Position) int {
+		b, _ := json.Marshal(map[string]any{"body": "x", "position": p})
+		status, _, _ := do(t, s, "POST", mrPath+"/discussions", Token, "application/json", string(b))
+		return status
+	}
+	if status := post(pos); status != 400 {
+		t.Errorf("POST at the old head: %d, want 400", status)
+	}
+	pos.HeadSHA = head
+	if status := post(pos); status != 201 {
+		t.Errorf("POST at the new head on the pushed line: %d, want 201", status)
+	}
+
+	if next := s.Push(proj, 1, nil); next == head || s.Refs(proj, 1).HeadSHA != next {
+		t.Errorf("a second push gave head %q after %q, want a new one", next, head)
+	}
+	if n := len(s.Discussions(proj, 1)); n != 3 {
+		t.Errorf("%d discussions after the second push, want 3", n)
+	}
+}
+
+// fatalRecorder is the real test except that Fatalf only records its message,
+// so a test can check what the server reports without ending.
+type fatalRecorder struct {
+	testing.TB
+	fatal string
+}
+
+func (r *fatalRecorder) Fatalf(format string, args ...any) { r.fatal = fmt.Sprintf(format, args...) }
+
+func TestPushMissingMR(t *testing.T) {
+	rec := &fatalRecorder{TB: t}
+	s := New(rec)
+	s.AddMR(proj, 1, MR{Refs: refs})
+	if head := s.Push("no/such", 1, nil); head != "" || !strings.Contains(rec.fatal, "no/such!1") {
+		t.Errorf("Push on a missing merge request = %q, reported %q; want \"\" and a fatal error naming no/such!1", head, rec.fatal)
+	}
+	rec.fatal = ""
+	if head := s.Push(proj, 2, nil); head != "" || !strings.Contains(rec.fatal, proj+"!2") {
+		t.Errorf("Push on a missing number = %q, reported %q; want \"\" and a fatal error naming %s!2", head, rec.fatal, proj)
+	}
+	if got := s.Refs(proj, 1); got != refs {
+		t.Errorf("refs of !1 = %+v, want them untouched", got)
 	}
 }
 

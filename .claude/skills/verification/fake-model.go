@@ -61,11 +61,14 @@ func main() {
 	}
 	fmt.Printf("http://%s/v1\n", ln.Addr())
 
-	// Handlers run concurrently, so the request count must be atomic.
-	var requests atomic.Int64
+	// Handlers run concurrently, so the counts must be atomic. max shows the
+	// most requests police had open at once, which --concurrency bounds.
+	var requests, inFlight, peak atomic.Int64
 	http.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		n := requests.Add(1)
-		log.Printf("request %d", n)
+		now := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		log.Printf("request %d in_flight=%d max=%d", n, now, raise(&peak, now))
 		// The server only notices a client hanging up once the body is read.
 		io.Copy(io.Discard, r.Body)
 		select {
@@ -89,4 +92,17 @@ func main() {
 		}
 	})
 	log.Fatal(http.Serve(ln, nil))
+}
+
+// raise sets peak to v if v is higher, and returns the peak.
+func raise(peak *atomic.Int64, v int64) int64 {
+	for {
+		p := peak.Load()
+		if v <= p {
+			return p
+		}
+		if peak.CompareAndSwap(p, v) {
+			return v
+		}
+	}
 }

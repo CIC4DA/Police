@@ -5,7 +5,8 @@ unified diff, asks the model about each changed file, and prints the problems it
 with the file and line they are on.
 
 It is a command-line tool that works with any OpenAI-compatible API, such as a local
-[Ollama](https://ollama.com). In GitLab CI, it also posts its findings on merge requests.
+[Ollama](https://ollama.com). In GitLab CI, or as a webhook server, it also posts its
+findings on merge requests.
 
 ## Quick start (CLI)
 
@@ -216,3 +217,73 @@ ignore:                  # files not to review, as globs from the repository roo
   would expose the token, as above.
 - A draft merge request is skipped unless `skip_drafts` is false.
 - Merge train pipelines leave the job out, so a train never waits for a review.
+
+## Running as a webhook server
+
+`police serve` reviews a project's merge requests as GitLab's webhook reports them, with
+no CI job. It reviews a merge request when it is opened, reopened, marked ready or pushed
+to, and when someone comments `/police review` on a line of its own, outside code blocks.
+That comment reviews a draft too.
+
+A newer push stops the review of the older one from posting anything, and the newer one is
+reviewed next. At most `POLICE_MODEL_CONCURRENCY` reviews run at once, never two of one
+merge request; the others wait, and up to 100 merge requests can wait. Findings are posted
+as in CI: an inline discussion per finding and one summary note, updated in place, with no
+duplicates on a re-push. The [`.police.yml`](#policeyml) on the target branch tunes the
+review.
+
+```sh
+export POLICE_WEBHOOK_SECRET=...   # a long random string, such as from openssl rand -hex 32
+export POLICE_GITLAB_URL=https://gitlab.example.com
+export POLICE_GITLAB_TOKEN=...     # a token with the api scope
+export POLICE_MODEL_URL=http://localhost:11434/v1
+export POLICE_MODEL=qwen2.5-coder:7b
+
+./police serve
+```
+
+| Variable | What it sets |
+|---|---|
+| `POLICE_WEBHOOK_SECRET` | Required. The webhook's secret token; an event without it gets 401 |
+| `POLICE_GITLAB_URL` | Required. GitLab's address, such as `https://gitlab.example.com` |
+| `POLICE_GITLAB_TOKEN` | Required. A token with the `api` scope whose user is a Reporter of each project and nothing more; comments are posted as this user. A project access token works only for its own project, so for several projects use a dedicated bot user's personal access token |
+| `POLICE_MODEL_URL`, `POLICE_MODEL` | Required. The model, as for the CLI; `--model-url` and `--model` override them |
+| `POLICE_MODEL_API_KEY` | Sent as a bearer token if set, for a hosted API |
+| `POLICE_LISTEN` | The address to listen on, `:8080` by default; `--listen` overrides it |
+| `POLICE_MODEL_CONCURRENCY` | How many reviews run at once, 1 by default; `--concurrency` overrides it. With Ollama, raise `OLLAMA_NUM_PARALLEL` to match: otherwise the extra reviews wait in Ollama's queue, and the wait counts against each model call's 5-minute timeout |
+| `POLICE_TIMEOUT` | Each review's limit, such as `25m`; a review that runs out posts what it found so far, even after a newer push, whose review then replaces its summary. Unset or `0` means no limit; `--timeout` overrides it |
+| `POLICE_CA_BUNDLE` | A PEM file of extra CA certificates, for a GitLab or model behind a private CA |
+
+`HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are honoured. Police logs to stderr, each line
+with its time; `--verbose` adds debug lines, such as ignored events. The token and the API
+key stay on the server, so unlike the CI job's variables, they are out of reach of anyone
+who can push a branch.
+
+Then add a webhook in the project's Settings > Webhooks:
+
+- URL: `http://HOST:8080/webhooks/gitlab`, with the host and port at which GitLab reaches
+  Police.
+- Secret token: the value of `POLICE_WEBHOOK_SECRET`.
+- Trigger: "Merge request events" and "Comments", plus "Confidential comments" for
+  `/police review` in internal notes.
+
+On self-managed GitLab, if Police is on the local network, an administrator must turn on
+"Allow requests to the local network from webhooks and integrations" in Admin > Settings >
+Network > Outbound requests, or GitLab refuses the URL.
+
+`GET /healthz` answers 200 with `ok` while the server runs, for a health check or a load
+balancer.
+
+Use the CI job or `police serve` on a project, not both: each would review every merge
+request, and the two would race to post.
+
+Stop Police with `docker stop --time 75`, or any SIGTERM with 75 seconds before a kill.
+It then stops taking events, drops the reviews still waiting, and gives the running ones 65
+seconds to post what they found, with a summary that says the review stopped early.
+Docker's default of 10 seconds would cut them off. It exits with 0 when they finish in
+time, 1 if they don't, and 2 for a configuration mistake. The reviews a restart drops are
+logged; a new push or a `/police review` comment brings them back.
+
+Police serves plain HTTP. If GitLab reaches it across a network you don't trust, put a
+reverse proxy that terminates TLS in front of it, since the secret token travels in a
+header. Behind a proxy, the remote address in Police's log is the proxy's.

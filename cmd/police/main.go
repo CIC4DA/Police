@@ -8,6 +8,8 @@
 //
 //	review   review a unified diff, such as the output of git diff, or with
 //	         --mr group/project!42 a GitLab merge request, posting the findings on it
+//	serve    run a webhook server that reviews GitLab merge requests when they
+//	         are opened, reopened, marked ready or pushed to, or on /police review
 //	version  print the version
 //	help     show this help
 //
@@ -22,6 +24,12 @@
 //
 //	export POLICE_GITLAB_URL=https://gitlab.com
 //	police review --mr 'group/project!42'
+//
+// To review each merge request of a project as GitLab's webhook reports it,
+// with the same settings plus the webhook's secret token:
+//
+//	export POLICE_WEBHOOK_SECRET=<the webhook's secret token>
+//	police serve --listen :8080
 package main
 
 import (
@@ -46,13 +54,14 @@ var version = "dev"
 var errUsage = errors.New("invalid usage")
 
 // stopSignals cancel the run instead of killing it: Ctrl-C, and the SIGTERM
-// that GitLab CI sends when it stops a job.
+// that GitLab CI sends when it stops a job and docker stop sends to serve.
 var stopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 
 const usage = `Usage: police <command> [flags]
 
 Commands:
 	review		review a diff or a GitLab merge request with a model
+	serve		run a webhook server that reviews GitLab merge requests
 	version		print the version
 	help		show this help
 
@@ -97,6 +106,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	switch cmd {
 	case "review":
 		return runReview(ctx, rest, stdin, stdout, stderr)
+
+	case "serve":
+		return runServe(ctx, rest, stderr)
 
 	case "version":
 		return runVersion(rest, stdout, stderr)

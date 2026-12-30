@@ -241,6 +241,21 @@ func (s *Server) AddMR(project string, iid int, mr MR) {
 	s.project(project).mrs[iid] = &mergeRequest{MR: mr}
 }
 
+// Push gives project!iid a new head commit whose diff is files and returns its
+// SHA, keeping the base and start commits, the draft flag and the discussions.
+func (s *Server) Push(project string, iid int, files []File) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	mr := s.mr(project, iid)
+	if mr == nil {
+		s.t.Fatalf("gitlabtest: Push: no merge request %s!%d", project, iid)
+		return ""
+	}
+	mr.Refs.HeadSHA = s.nextHex()
+	mr.Files = slices.Clone(files)
+	return mr.Refs.HeadSHA
+}
+
 // AddFile adds a file to branch of project, served raw by GET .../repository/files.
 func (s *Server) AddFile(project, branch, path string, content []byte) {
 	s.mu.Lock()
