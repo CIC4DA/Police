@@ -1,0 +1,19 @@
+# Only the Go sources go into the build context, so .git, bin/, .claude/, docs/
+# and any .env or .pem file left in the checkout never reach the image.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+
+# The build needs neither tests nor their fixtures, nor binaries built locally.
+**/*_test.go
+**/testdata/
+**/*.exe
+**/*.test
+cmd/police/police
+
+# Secrets stay out even when left inside the source folders.
+**/.env*
+**/*.pem
+**/*.key

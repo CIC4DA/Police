@@ -43,7 +43,7 @@ police review.
 
 SIGTERM or Ctrl-C stops taking events, drops the reviews still waiting and
 gives the running ones 65 seconds to post what they found. With Docker, stop
-it with docker stop --time 75.
+it with docker stop -t 75.
 
 Flags:
 `

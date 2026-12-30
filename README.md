@@ -277,8 +277,8 @@ balancer.
 Use the CI job or `police serve` on a project, not both: each would review every merge
 request, and the two would race to post.
 
-Stop Police with `docker stop --time 75`, or any SIGTERM with 75 seconds before a kill.
-It then stops taking events, drops the reviews still waiting, and gives the running ones 65
+Stop Police with `docker stop -t 75`, or any SIGTERM with 75 seconds before a kill. It
+then stops taking events, drops the reviews still waiting, and gives the running ones 65
 seconds to post what they found, with a summary that says the review stopped early.
 Docker's default of 10 seconds would cut them off. It exits with 0 when they finish in
 time, 1 if they don't, and 2 for a configuration mistake. The reviews a restart drops are
@@ -287,3 +287,73 @@ logged; a new push or a `/police review` comment brings them back.
 Police serves plain HTTP. If GitLab reaches it across a network you don't trust, put a
 reverse proxy that terminates TLS in front of it, since the secret token travels in a
 header. Behind a proxy, the remote address in Police's log is the proxy's.
+
+### Running in Docker
+
+The [Dockerfile](Dockerfile) builds an image that runs `police serve`. Building it needs
+only Docker:
+
+```sh
+docker build --build-arg VERSION=v0.1.0 -t police .
+```
+
+`VERSION` is what `police version` prints; without it, `dev`. The image holds only the
+static `police` binary, on Google's distroless `static-debian13` base: CA certificates
+for public hosts and time zone data, but no shell or package manager. It runs as user
+65532, not root, and serves on port 8080.
+
+Put the settings in a file, one `NAME=value` per line. Docker keeps quotes as part of the
+value, so leave them out, and put comments on lines of their own:
+
+```sh
+# police.env
+POLICE_WEBHOOK_SECRET=...
+POLICE_GITLAB_URL=https://gitlab.example.com
+POLICE_GITLAB_TOKEN=...
+POLICE_MODEL_URL=http://host.docker.internal:11434/v1
+POLICE_MODEL=qwen2.5-coder:7b
+```
+
+Then start Police:
+
+```sh
+docker run -d --name police -p 8080:8080 --env-file police.env \
+  --restart unless-stopped --stop-timeout 75 police
+```
+
+`--env-file` keeps the secrets out of shell history; never put them in the image.
+`--restart unless-stopped` starts Police again whenever it exits, until you stop it, so a
+configuration mistake makes it restart over and over: `docker logs police` shows its log
+and says what is wrong. `--stop-timeout 75` gives Police the 75 seconds it needs to stop,
+as above, so a plain `docker stop police` or `docker restart police` is enough. Stop a
+container started without it with `docker stop -t 75 police`. Leave `POLICE_LISTEN` at
+its default of `:8080`, and to use another port on the host, change `-p`, such as
+`-p 9000:8080`.
+
+With Docker Desktop, `http://host.docker.internal:11434/v1` reaches an Ollama on the
+Docker host. On Linux, also pass `--add-host=host.docker.internal:host-gateway`, and set
+Ollama's `OLLAMA_HOST` to an address the container can reach, since Ollama listens only
+on 127.0.0.1 by default.
+
+For a GitLab or model behind a private CA, mount the CA's PEM file read-only and name it
+in `POLICE_CA_BUNDLE`. User 65532 must be able to read the file, such as with mode 644:
+
+```sh
+docker run -d --name police -p 8080:8080 --env-file police.env \
+  --restart unless-stopped --stop-timeout 75 \
+  -v ./ca.pem:/etc/police/ca.pem:ro -e POLICE_CA_BUNDLE=/etc/police/ca.pem police
+```
+
+The file must exist before `docker run`: Docker creates a missing one as a directory, and
+Police then exits with 2 and "is a directory".
+
+The image has no `HEALTHCHECK`, as it has no shell or curl to run one. Point the
+orchestrator's HTTP check, such as a Kubernetes `httpGet` probe, at `/healthz` instead.
+
+The entry point is `police` and the default command `serve`, so a command given after the
+image replaces it:
+
+```sh
+docker run --rm police version
+git diff main | docker run --rm -i --env-file police.env police review
+```
