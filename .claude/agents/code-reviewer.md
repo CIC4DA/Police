@@ -32,6 +32,22 @@ Add these to the passes in the systematic-code-review skill.
   - Re-runs do not post duplicates.
   - SIGTERM leads to a clean partial result.
   - API errors are wrapped, not swallowed.
+- **Phase 3 (webhook server):**
+  - Concurrency:
+    - One MR never has two reviews at once.
+    - Every goroutine has an owner and ends on shutdown.
+    - No lock is held across `Run` or any I/O.
+    - `go test -race` passes.
+  - Cancellation:
+    - A superseded review posts nothing.
+    - A shutdown keeps the partial posting, within the grace.
+    - A job's ctx is not derived from the request's ctx.
+  - Webhook:
+    - The token is checked in constant time, before the body is read.
+    - The body size is capped.
+    - Ignored events get a 2xx.
+    - Headers and bodies are never logged.
+  - Server: `http.Server` has timeouts set, and shutdown runs in the planned order.
 
 # Rules
 - Never modify files. Use git only to read (`status`, `diff`, `log`, `show`).

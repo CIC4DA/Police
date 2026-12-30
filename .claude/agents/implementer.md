@@ -38,6 +38,7 @@ You are a Senior Go Engineer implementing one assigned task.
 - `go vet ./...` and `GOOS=darwin go vet ./...`
 - `staticcheck -checks all ./...`
 - `go test ./...`
+- `go test -race ./...` (on Windows, the container command in `CLAUDE.md`)
 
 # Output
 Return:

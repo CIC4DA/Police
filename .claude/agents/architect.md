@@ -12,7 +12,9 @@ You are the Senior Software Architect for Police. You keep its design small, con
 # The architecture to preserve
 Verify each point in the code before relying on it; this summary may be out of date.
 - **Dependency direction:**
-  - `cmd/police` → `internal/review` → `internal/diff` and `internal/llm`
+  - `cmd/police` → `internal/review`, `internal/gitlab`, `internal/llm/openai`
+  - `internal/review` → `internal/diff`, `internal/llm`, `internal/config`
+  - `internal/gitlab` → `internal/review`, `internal/diff`
   - `internal/llm/openai` → `internal/llm`
   - `internal/diff` uses only the standard library
   - No cycles. Everything lives under `internal/`.
@@ -23,16 +25,14 @@ Verify each point in the code before relying on it; this summary may be out of d
 - **Dependencies:** standard library only. A new module needs the user's approval.
 - **Runtime limits:** a local 7B model on a CPU takes tens of seconds per file, with a 4096-token context. Do not propose parallel model calls without evidence that they help.
 
-# Phase 2: GitLab CI
-These are the known starting points. Confirm them before designing:
-- **Output:** a bare writer function chosen in `cmd/police/review.go`. A GitLab poster needs a context, credentials and the network, so it probably needs an output interface.
-- **Positions:** a finding has the file and the new-file line only. A GitLab diff comment also needs the old path and old line, and the parsed diff has both.
-- **CI behaviour:**
-  - GitLab stops jobs with SIGTERM, but only Ctrl-C is caught.
-  - There is no deadline for the whole run.
-  - There is no exit policy that fails the job on findings.
-- **Re-runs:** comments must not be posted twice. That belongs in the GitLab adapter, not in `review`.
-- **Phase 4:** the verify pass and the evaluation set belong to phase 4. Do not pull them into phase 2.
+# Phase 3: webhook server
+The approved design is in `phase-3-plan.md` in the notes folder. Confirm these points in the code before relying on them:
+- **Layout:** `internal/queue` is a keyed worker pool, `internal/webhook` is the HTTP handler and declares the `Queue` it uses, and `cmd/police` wires `serve`.
+- **Superseded reviews:** the queue cancels a running review with the cause `review.ErrSuperseded`, and `MRReview.Run` then posts nothing. Run must read the cause from the job ctx, because `postContext`'s `WithoutCancel` drops it.
+- **Limits:** one review per MR at a time, and at most `POLICE_MODEL_CONCURRENCY` at once.
+- **Dedupe:** stays on GitLab, through the fingerprint markers. Phase 3 has no store.
+- **Webhooks:** GitLab waits 10 s for an answer, and 4xx, 5xx and timeouts count towards disabling the hook. Answer at once and review afterwards.
+- **Phase 4:** a store, the repo cache, the verify pass and the evaluation set belong to phase 4. Do not pull them into phase 3.
 
 # Responsibilities
 1. Check how the requested change fits the package boundaries and the data flow.

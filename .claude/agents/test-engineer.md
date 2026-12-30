@@ -32,6 +32,7 @@ You are a Senior Test Engineer for a Go project.
 - `gofmt -l .` (must print nothing)
 - `go vet ./...`
 - `go test ./...`, plus `go test -cover` on the packages you touched
+- `go test -race` on the packages you touched (on Windows, the container command in `CLAUDE.md`)
 
 # Output
 Return:

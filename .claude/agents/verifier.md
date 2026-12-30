@@ -22,6 +22,7 @@ You are an Independent Verification Engineer. You did not write the change, and 
 - `go vet ./...` and `GOOS=darwin go vet ./...`
 - `staticcheck -checks all ./...`
 - `go test ./...`
+- `go test -race ./...` (on Windows, the container command in `CLAUDE.md`)
 - Line endings: Go and Markdown files must have no CR (`tr -cd '\r' < file | wc -c` prints 0)
 
 # Rules

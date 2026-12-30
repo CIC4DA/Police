@@ -7,7 +7,7 @@ Police is a self-hosted AI merge-request reviewer written in Go. It reads a unif
 - `internal/llm`, `internal/llm/openai`: model request types and the HTTP client.
 - `internal/review`: skipping, chunking, prompts, reading replies, output.
 
-Phase 1 (a local CLI) is done. Phase 2 runs Police in GitLab CI against merge requests.
+Phase 1 (a local CLI) is done. Phase 2 runs Police in GitLab CI against merge requests; its code is done and its gate on a real GitLab is pending. Phase 3 adds `police serve`, a webhook server.
 
 ## Commands
 
@@ -18,6 +18,8 @@ Phase 1 (a local CLI) is done. Phase 2 runs Police in GitLab CI against merge re
   - `go vet ./...` and `GOOS=darwin go vet ./...`
   - `staticcheck -checks all ./...`
   - `go test ./...`
+  - `go test -race ./...`: natively on the Mac. On Windows it needs cgo, so run it in a container:
+    `MSYS_NO_PATHCONV=1 docker run --rm -v "D:/Police:/src:ro" -v police-gocache:/root/.cache/go-build -v police-gomod:/go/pkg/mod -w /src golang:1.26 go test -race ./...`
 - Golden files: `go test ./<pkg> -update`, one package at a time, never `./... -update`.
 
 ## Conventions
@@ -83,12 +85,12 @@ For a small change (one file, no change in behaviour) you may skip steps 2 to 7 
 
 ### Project-specific rules
 
-- Git is read-only for every agent, with one exception: in phase 2 the orchestrator makes one local commit per completed milestone (see below). Nobody else commits. The user pushes.
+- Git is read-only for every agent, with one exception: in phases 2 and 3 the orchestrator makes one local commit per completed milestone (see below). Nobody else commits. The user pushes.
 - Never push, amend, rebase, reset, force, create branches or change remotes. Never add Co-Authored-By or any other attribution line.
-- Phase 2: Claude completes the implementation. implementer and test-engineer edit their assigned files directly, the orchestrator commits each completed milestone locally, and the user reviews and pushes.
-- Phase 1 was typed by the user to learn Go. Outside phase 2, the old rule applies: agents run in "propose only" mode, returning code or a diff that the orchestrator shares in chat, and verifier checks the user's files against it. They edit directly only when the user says "you complete it", and only for that step.
+- Phases 2 and 3: Claude completes the implementation. implementer and test-engineer edit their assigned files directly, the orchestrator commits each completed milestone locally, and the user reviews and pushes.
+- Phase 1 was typed by the user to learn Go. Outside phases 2 and 3, the old rule applies: agents run in "propose only" mode, returning code or a diff that the orchestrator shares in chat, and verifier checks the user's files against it. They edit directly only when the user says "you complete it", and only for that step.
 
-### Milestone commits (phase 2)
+### Milestone commits (phases 2 and 3)
 
 - Commit when a milestone is complete, never after a single step. Complete means it passed final acceptance: the checks pass, code-reviewer said APPROVED and verifier said VERIFIED.
 - Before committing, `git config --show-origin user.email` must show the personal identity from `.gitconfig-personal`. Never commit with the work identity.

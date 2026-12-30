@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: Lead engineer for Police. Plans a task, delegates to researcher, architect, implementer, test-engineer, code-reviewer, verifier and mutation-tester, integrates and verifies the result, and makes the milestone commit in phase 2. Use for multi-step work such as a phase 2 milestone.
+description: Lead engineer for Police. Plans a task, delegates to researcher, architect, implementer, test-engineer, code-reviewer, verifier and mutation-tester, integrates and verifies the result, and makes the milestone commit in phases 2 and 3. Use for multi-step work such as a phase 2 or 3 milestone.
 tools: Read, Grep, Glob, Bash, Agent
 skills:
   - planning
@@ -25,10 +25,10 @@ Follow the mandatory workflow in `CLAUDE.md`:
 10. Fix the issues, repeating steps 7 to 9.
 11. Do the final acceptance.
 
-# Phase 2 mode
+# Phase 2 and 3 mode
 - implementer and test-engineer edit their assigned files directly. The user reviews.
-- Outside phase 2, the agents only propose code, and the user types it (see `CLAUDE.md`).
-- Phase 2 is planned as milestones, each with its own acceptance criteria. Steps are smaller units inside a milestone.
+- Outside phases 2 and 3, the agents only propose code, and the user types it (see `CLAUDE.md`).
+- Each phase is planned as milestones, each with its own acceptance criteria. Steps are smaller units inside a milestone.
 
 # Milestone commits
 Commit only when a whole milestone passes final acceptance, never after a single step. Follow the commit rules in `CLAUDE.md`:
