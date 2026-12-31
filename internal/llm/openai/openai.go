@@ -5,12 +5,16 @@ package openai
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/CIC4DA/police/internal/llm"
@@ -53,6 +57,7 @@ type Config struct {
 // Client calls one model at one server. It is safe for concurrent use.
 type Client struct {
 	endpoint   string // BaseURL + "/chat/completions"
+	host       string // the endpoint's host name, to keep it out of errors
 	model      string
 	apiKey     string
 	httpClient *http.Client
@@ -82,6 +87,7 @@ func New(cfg Config) (*Client, error) {
 
 	c := &Client{
 		endpoint:   u.JoinPath("chat/completions").String(),
+		host:       u.Hostname(),
 		model:      cfg.Model,
 		apiKey:     cfg.APIKey,
 		httpClient: cfg.HTTPClient,
@@ -194,7 +200,8 @@ func (c *Client) send(ctx context.Context, body []byte) (resp llm.Response, retr
 	// A new reader each attempt: the last one was read to the end.
 	httpReq, err := http.NewRequestWithContext(attemptCtx, http.MethodPost, c.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return llm.Response{}, false, fmt.Errorf("openai: %w", err)
+		// Not wrapped: the error may quote the endpoint, password included.
+		return llm.Response{}, false, errors.New("openai: cannot build the request to the model server")
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if c.apiKey != "" {
@@ -203,7 +210,7 @@ func (c *Client) send(ctx context.Context, body []byte) (resp llm.Response, retr
 
 	httpResp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		retry, err := c.transportError(ctx, attemptCtx, fmt.Errorf("openai: %w", err))
+		retry, err := c.transportError(ctx, attemptCtx, c.requestError(err))
 		return llm.Response{}, retry, err
 	}
 	defer httpResp.Body.Close()
@@ -243,6 +250,52 @@ func (c *Client) send(ctx context.Context, body []byte) (resp llm.Response, retr
 		PromptTokens:     cr.Usage.PromptTokens,
 		CompletionTokens: cr.Usage.CompletionTokens,
 	}, false, nil
+}
+
+// noReply starts the message of every error from Do.
+const noReply = "openai: no reply from the model server"
+
+// redactedError replaces the text of a cause that names the model URL's host,
+// and unwraps to the cause, so errors.Is and errors.As still see through it.
+type redactedError struct {
+	msg string
+	err error
+}
+
+func (e *redactedError) Error() string { return e.msg }
+func (e *redactedError) Unwrap() error { return e.err }
+
+// requestError rewords an error from Do so that it shows no part of the model
+// URL: its user name, query or host may hold an API key.
+func (c *Client) requestError(err error) error {
+	// url.Error quotes the endpoint, and net/http masks only its password.
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		err = ue.Err
+	}
+	if dnsErr, ok := errors.AsType[*net.DNSError](err); ok && strings.EqualFold(dnsErr.Name, c.host) {
+		return &redactedError{msg: noReply + ": cannot look up the host in the model URL: " + dnsErr.Err, err: err}
+	}
+	// Only the host is hidden: the rest, such as the certificate's own names, is
+	// useful and no secret. With an empty Host, ReplaceAll would insert everywhere.
+	if hostErr, ok := errors.AsType[x509.HostnameError](err); ok && hostErr.Host != "" && strings.EqualFold(hostErr.Host, c.host) {
+		msg := strings.ReplaceAll(hostErr.Error(), hostErr.Host, "the host in the model URL")
+		return &redactedError{msg: noReply + ": " + msg, err: err}
+	}
+	// A SOCKS proxy is given the host by name, so its error names it. Other Addrs
+	// are IPs, which match only a host that is an IP, and an IP is no secret.
+	if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Addr != nil {
+		host, _, splitErr := net.SplitHostPort(opErr.Addr.String())
+		_, ipErr := netip.ParseAddr(host)
+		if splitErr == nil && ipErr != nil && strings.EqualFold(host, c.host) {
+			msg := noReply + ": cannot connect to the host in the model URL through the proxy"
+			if opErr.Err != nil { // the proxy's reason never names the host
+				msg += ": " + opErr.Err.Error()
+			}
+			return &redactedError{msg: msg, err: err}
+		}
+	}
+	// A cause that names another host, such as a proxy or a redirect target, stays.
+	return fmt.Errorf(noReply+": %w", err)
 }
 
 func (c *Client) transportError(ctx, attemptCtx context.Context, err error) (bool, error) {

@@ -2,14 +2,19 @@ package openai
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/CIC4DA/police/internal/llm"
@@ -455,14 +460,367 @@ func TestCompleteServerDown(t *testing.T) {
 	srv.Close() // nothing is listening now
 
 	_, err = c.Complete(t.Context(), userSays("hi"))
-	// Do's errors are *url.Error, which names the method and URL. Complete
-	// wraps it with %w, so errors.As still finds it.
-	var urlErr *url.Error
-	if !errors.As(err, &urlErr) {
-		t.Fatalf("Complete with the server down: err = %v (%T), want a *url.Error inside", err, err)
+	if err == nil {
+		t.Fatal("Complete with the server down returned no error")
 	}
-	if urlErr.Op != "Post" {
-		t.Errorf("url.Error.Op = %q, want Post", urlErr.Op)
+	const prefix = "openai: no reply from the model server: "
+	if !strings.HasPrefix(err.Error(), prefix) {
+		t.Errorf("error %q does not start with %q", err, prefix)
+	}
+	// Do's *url.Error quotes the endpoint, of which net/http masks only the password.
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		t.Errorf("error wraps a *url.Error, which holds the base URL: %v", err)
+	}
+	var opErr *net.OpError
+	if !errors.As(err, &opErr) {
+		t.Fatalf("Complete with the server down: err = %v (%T), want a *net.OpError inside", err, err)
+	}
+	// The dial names the server's IP, which is the URL's host here but no secret,
+	// and the connection is direct: the cause is shown as it is.
+	if want := prefix + opErr.Error(); err.Error() != want {
+		t.Errorf("error:\n got %q\nwant %q", err, want)
+	}
+}
+
+// fakeAddr is a net.Addr that prints as a host name and port, as the SOCKS
+// dialer's addresses do; a *net.TCPAddr can only hold an IP.
+type fakeAddr string
+
+func (a fakeAddr) Network() string { return "tcp" }
+func (a fakeAddr) String() string  { return string(a) }
+
+// failWith returns a step that fails with err before any reply, as a transport
+// does when it cannot reach the server.
+func failWith(err error) roundTripFunc {
+	return func(*http.Request) (*http.Response, error) { return nil, err }
+}
+
+// Synthetic secrets for each part of a model URL that can hold one; net/http
+// masks only the password, and a key pasted as the host reaches DNS, TLS and SOCKS errors.
+const (
+	urlUser     = "police-USER"
+	urlPassword = "sk-SEKRIT"
+	urlQuery    = "sk-QUERY"
+	urlKeyHost  = "sk-proj-SEKRIT1234567890"
+)
+
+func TestCompleteHidesModelURL(t *testing.T) {
+	const (
+		credURL    = "https://" + urlUser + ":" + urlPassword + "@models.example/v1?key=" + urlQuery
+		ipURL      = "http://" + urlUser + ":" + urlPassword + "@192.0.2.7:11434/v1?key=" + urlQuery
+		keyHostURL = "https://" + urlKeyHost + "/v1"
+		allURL     = "https://" + urlUser + ":" + urlPassword + "@" + urlKeyHost + ":8443/v1?key=" + urlQuery
+
+		prefix = "openai: no reply from the model server: "
+		lookup = prefix + "cannot look up the host in the model URL: "
+	)
+	cred := []string{urlUser, urlPassword, urlQuery}
+	all := []string{urlUser, urlPassword, urlQuery, urlKeyHost}
+	key := []string{urlKeyHost}
+
+	// A resolver or TLS stack may spell the host in another case than the URL
+	// does; it is still the URL's host.
+	lowerHost := strings.ToLower(urlKeyHost)
+	// HostnameError.Error reads the certificate, so it must not be nil.
+	cert := &x509.Certificate{DNSNames: []string{"models.example"}}
+
+	tests := []struct {
+		name     string
+		baseURL  string
+		step     roundTripFunc
+		timeout  time.Duration // Config.Timeout; 0 for the default
+		want     string        // the whole error message
+		hidden   []string      // parts of the base URL that the message must not show
+		wantIs   error         // errors.Is must find it; nil to skip
+		wantAs   any           // a pointer to a variable of a type errors.As must find; nil to skip
+		attempts int
+	}{
+		{
+			name:     "cause without a host",
+			baseURL:  credURL,
+			step:     failWith(io.ErrUnexpectedEOF),
+			want:     prefix + "unexpected EOF",
+			hidden:   cred,
+			wantIs:   io.ErrUnexpectedEOF,
+			attempts: maxAttempts,
+		},
+		{
+			name:    "refused connection to the server's IP",
+			baseURL: credURL,
+			step: failWith(&net.OpError{Op: "dial", Net: "tcp",
+				Addr: &net.TCPAddr{IP: net.ParseIP("192.0.2.7"), Port: 443}, Err: errors.New("connect: connection refused")}),
+			want:     prefix + "dial tcp 192.0.2.7:443: connect: connection refused",
+			hidden:   cred,
+			wantAs:   new(*net.OpError),
+			attempts: maxAttempts,
+		},
+		{
+			// A direct dial names the IP it tried, here the URL's host; that is no
+			// secret, and no proxy is involved.
+			name:    "refused connection to a host that is an IP",
+			baseURL: ipURL,
+			step: failWith(&net.OpError{Op: "dial", Net: "tcp",
+				Addr: &net.TCPAddr{IP: net.ParseIP("192.0.2.7"), Port: 11434}, Err: errors.New("connect: connection refused")}),
+			want:     prefix + "dial tcp 192.0.2.7:11434: connect: connection refused",
+			hidden:   cred,
+			wantAs:   new(*net.OpError),
+			attempts: maxAttempts,
+		},
+		{
+			name:    "key as the host, not found by DNS",
+			baseURL: keyHostURL,
+			step: failWith(&net.OpError{Op: "dial", Net: "tcp",
+				Err: &net.DNSError{Name: lowerHost, Err: "no such host", IsNotFound: true}}),
+			want:     lookup + "no such host",
+			hidden:   key,
+			wantAs:   new(*net.DNSError),
+			attempts: maxAttempts,
+		},
+		{
+			// The host to compare is the URL's host name, without its port.
+			name:    "key as the host with a port and credentials, not found by DNS",
+			baseURL: allURL,
+			step: failWith(&net.OpError{Op: "dial", Net: "tcp",
+				Err: &net.DNSError{Name: urlKeyHost, Err: "no such host", IsNotFound: true}}),
+			want:     lookup + "no such host",
+			hidden:   all,
+			wantAs:   new(*net.DNSError),
+			attempts: maxAttempts,
+		},
+		{
+			name:    "key as the host, certificate for another name",
+			baseURL: keyHostURL,
+			step: failWith(&tls.CertificateVerificationError{
+				Err: x509.HostnameError{Host: lowerHost, Certificate: cert}}),
+			want:     prefix + "x509: certificate is valid for models.example, not the host in the model URL",
+			hidden:   key,
+			wantAs:   new(x509.HostnameError),
+			attempts: maxAttempts,
+		},
+		{
+			// With no SANs and a Common Name matching the host, the text names no host but is kept.
+			name:    "key as the host, certificate with only a Common Name",
+			baseURL: keyHostURL,
+			step: failWith(&tls.CertificateVerificationError{Err: x509.HostnameError{Host: lowerHost,
+				Certificate: &x509.Certificate{Subject: pkix.Name{CommonName: urlKeyHost}}}}),
+			want:     prefix + "x509: certificate relies on legacy Common Name field, use SANs instead",
+			hidden:   key,
+			wantAs:   new(x509.HostnameError),
+			attempts: maxAttempts,
+		},
+		{
+			// A host name of "" is no host: replacing it would garble the text.
+			name:    "no host name, certificate error naming none",
+			baseURL: "https://" + urlUser + ":" + urlPassword + "@:8443/v1?key=" + urlQuery,
+			step: failWith(&tls.CertificateVerificationError{
+				Err: x509.HostnameError{Host: "", Certificate: cert}}),
+			want:     prefix + "tls: failed to verify certificate: x509: certificate is valid for models.example, not ",
+			hidden:   cred,
+			wantAs:   new(x509.HostnameError),
+			attempts: maxAttempts,
+		},
+		{
+			// The SOCKS dialer's shape: socks connect tcp PROXY->HOST:PORT: cause.
+			name:    "key as the host, refused by a SOCKS proxy",
+			baseURL: allURL,
+			step: failWith(&net.OpError{Op: "socks connect", Net: "tcp",
+				Source: fakeAddr("192.0.2.10:1080"), Addr: fakeAddr(lowerHost + ":8443"), Err: errors.New("host unreachable")}),
+			want:     prefix + "cannot connect to the host in the model URL through the proxy: host unreachable",
+			hidden:   all,
+			wantAs:   new(*net.OpError),
+			attempts: maxAttempts,
+		},
+		{
+			// OpError.Error would panic on the nil reason, so none is shown.
+			name:    "key as the host, SOCKS error with no reason",
+			baseURL: allURL,
+			step: failWith(&net.OpError{Op: "socks connect", Net: "tcp",
+				Source: fakeAddr("192.0.2.10:1080"), Addr: fakeAddr(lowerHost + ":8443")}),
+			want:     prefix + "cannot connect to the host in the model URL through the proxy",
+			hidden:   all,
+			wantAs:   new(*net.OpError),
+			attempts: maxAttempts,
+		},
+		{
+			name:    "SOCKS error naming another host",
+			baseURL: allURL,
+			step: failWith(&net.OpError{Op: "socks connect", Net: "tcp",
+				Source: fakeAddr("192.0.2.10:1080"), Addr: fakeAddr("other.example:443"), Err: errors.New("host unreachable")}),
+			want:     prefix + "socks connect tcp 192.0.2.10:1080->other.example:443: host unreachable",
+			hidden:   all,
+			wantAs:   new(*net.OpError),
+			attempts: maxAttempts,
+		},
+		{
+			// The proxy's name comes from the proxy settings, not the model URL.
+			name:    "proxy not found by DNS",
+			baseURL: allURL,
+			step: failWith(&net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "dial", Net: "tcp",
+				Err: &net.DNSError{Name: "proxy.example", Err: "no such host", IsNotFound: true}}}),
+			want:     prefix + "proxyconnect tcp: dial tcp: lookup proxy.example: no such host",
+			hidden:   all,
+			wantAs:   new(*net.DNSError),
+			attempts: maxAttempts,
+		},
+		{
+			name:    "proxy's certificate for another name",
+			baseURL: allURL,
+			step: failWith(&net.OpError{Op: "proxyconnect", Net: "tcp", Err: &tls.CertificateVerificationError{
+				Err: x509.HostnameError{Host: "proxy.example", Certificate: cert}}}),
+			want: prefix + "proxyconnect tcp: tls: failed to verify certificate: " +
+				"x509: certificate is valid for models.example, not proxy.example",
+			hidden:   all,
+			wantAs:   new(x509.HostnameError),
+			attempts: maxAttempts,
+		},
+		{
+			// The lookup's own timeout, not the attempt's: retried as before.
+			name:    "key as the host, DNS lookup timed out",
+			baseURL: keyHostURL,
+			step: failWith(&net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{
+				Name: lowerHost, Err: "i/o timeout", IsTimeout: true, UnwrapErr: context.DeadlineExceeded}}),
+			want:     lookup + "i/o timeout",
+			hidden:   key,
+			wantIs:   context.DeadlineExceeded,
+			wantAs:   new(*net.DNSError),
+			attempts: maxAttempts,
+		},
+		{
+			name:    "key as the host, attempt timed out during the lookup",
+			baseURL: keyHostURL,
+			step: func(r *http.Request) (*http.Response, error) {
+				<-r.Context().Done()
+				return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{
+					Name: lowerHost, Err: "i/o timeout", IsTimeout: true, UnwrapErr: r.Context().Err()}}
+			},
+			timeout:  time.Minute,
+			want:     lookup + "i/o timeout (attempt timeout 1m0s)",
+			hidden:   key,
+			wantIs:   context.DeadlineExceeded,
+			wantAs:   new(*net.DNSError),
+			attempts: 1,
+		},
+		{
+			name:     "attempt timed out, credentials in the URL",
+			baseURL:  credURL,
+			step:     hang,
+			timeout:  time.Minute,
+			want:     prefix + "context deadline exceeded (attempt timeout 1m0s)",
+			hidden:   cred,
+			wantIs:   context.DeadlineExceeded,
+			attempts: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Fake time, so that the timeout rows take no real time.
+			synctest.Test(t, func(t *testing.T) {
+				calls := 0
+				transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					return tt.step(r)
+				})
+				c, err := New(Config{BaseURL: tt.baseURL, Model: "m", Timeout: tt.timeout,
+					HTTPClient: &http.Client{Transport: transport}})
+				if err != nil {
+					t.Fatalf("New: %v", err)
+				}
+				c.retryWait = 0
+
+				_, err = c.Complete(t.Context(), userSays("hi"))
+				if err == nil {
+					t.Fatal("Complete returned no error")
+				}
+				msg := err.Error()
+				if msg != tt.want {
+					t.Errorf("error:\n got %q\nwant %q", msg, tt.want)
+				}
+				// Any case: a resolver may lowercase the host it names.
+				for _, hidden := range tt.hidden {
+					if strings.Contains(strings.ToLower(msg), strings.ToLower(hidden)) {
+						t.Errorf("error %q shows %q from the base URL", msg, hidden)
+					}
+				}
+				var urlErr *url.Error
+				if errors.As(err, &urlErr) {
+					t.Errorf("error wraps a *url.Error, which holds the base URL: %v", err)
+				}
+				if tt.wantIs != nil && !errors.Is(err, tt.wantIs) {
+					t.Errorf("err = %v, want %v inside", err, tt.wantIs)
+				}
+				if tt.wantAs != nil && !errors.As(err, tt.wantAs) {
+					t.Errorf("err = %v, want a %T inside", err, tt.wantAs)
+				}
+				if calls != tt.attempts {
+					t.Errorf("%d attempts, want %d", calls, tt.attempts)
+				}
+			})
+		})
+	}
+}
+
+func TestCompleteCanceledHidesModelURL(t *testing.T) {
+	const baseURL = "https://" + urlUser + ":" + urlPassword + "@" + urlKeyHost + "/v1?key=" + urlQuery
+	tests := []struct {
+		name  string
+		cause func(ctxErr error) error // what the transport returns once the call is canceled
+		want  string
+	}{
+		{
+			name:  "while sending",
+			cause: func(ctxErr error) error { return ctxErr },
+			want:  "openai: no reply from the model server: context canceled",
+		},
+		{
+			// The resolver reports a canceled lookup as a DNSError that unwraps to
+			// the context's error.
+			name: "while looking up the host",
+			cause: func(ctxErr error) error {
+				return &net.OpError{Op: "dial", Net: "tcp",
+					Err: &net.DNSError{Name: urlKeyHost, Err: "operation was canceled", UnwrapErr: ctxErr}}
+			},
+			want: "openai: no reply from the model server: cannot look up the host in the model URL: operation was canceled",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				cancel() // the caller gives up while the request is under way
+				<-r.Context().Done()
+				return nil, tt.cause(r.Context().Err())
+			})
+			c, err := New(Config{BaseURL: baseURL, Model: "m", HTTPClient: &http.Client{Transport: transport}})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			c.retryWait = 0
+
+			_, err = c.Complete(ctx, userSays("hi"))
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v, want context.Canceled inside", err)
+			}
+			// The caller's cancel is not the attempt's timeout, and is not retried.
+			if msg := err.Error(); msg != tt.want {
+				t.Errorf("error:\n got %q\nwant %q", msg, tt.want)
+			}
+			for _, hidden := range []string{urlUser, urlPassword, urlQuery, urlKeyHost} {
+				if strings.Contains(strings.ToLower(err.Error()), strings.ToLower(hidden)) {
+					t.Errorf("error %q shows %q from the base URL", err, hidden)
+				}
+			}
+			var urlErr *url.Error
+			if errors.As(err, &urlErr) {
+				t.Errorf("error wraps a *url.Error, which holds the base URL: %v", err)
+			}
+			if calls != 1 {
+				t.Errorf("%d attempts, want 1", calls)
+			}
+		})
 	}
 }
 
@@ -479,9 +837,14 @@ func TestCompleteNilContext(t *testing.T) {
 func TestCompleteBadEndpoint(t *testing.T) {
 	// New never builds an endpoint like this; Complete should still report it, not panic.
 	c := newTestClient(t, Config{}, notCalled(t))
-	c.endpoint = "http://[::1/v1/chat/completions"
+	c.endpoint = "http://" + urlUser + ":" + urlPassword + "@[::1/v1/chat/completions?key=" + urlQuery
 	_, err := c.Complete(t.Context(), userSays("hi"))
-	if err == nil || !strings.Contains(err.Error(), "missing ']'") {
-		t.Errorf("Complete with a bad endpoint: err = %v, want a URL parse error", err)
+	// url.Parse's error quotes the whole URL, so it is neither shown nor wrapped.
+	const want = "openai: cannot build the request to the model server"
+	if err == nil || err.Error() != want {
+		t.Fatalf("Complete with a bad endpoint: err = %v, want %q", err, want)
+	}
+	if errors.Unwrap(err) != nil {
+		t.Errorf("error wraps %v, which may quote the endpoint", errors.Unwrap(err))
 	}
 }
