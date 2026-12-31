@@ -7,7 +7,7 @@ Police is a self-hosted AI merge-request reviewer written in Go. It reads a unif
 - `internal/llm`, `internal/llm/openai`: model request types and the HTTP client.
 - `internal/review`: skipping, chunking, prompts, reading replies, output.
 
-Phase 1 (a local CLI) is done. Phase 2 runs Police in GitLab CI against merge requests; its code is done and its gate on a real GitLab is pending. Phase 3 adds `police serve`, a webhook server.
+Phase 1 (a local CLI) is done. Phase 2 runs Police in GitLab CI against merge requests; its code is done and its gate on a real GitLab is pending. Phase 3 (`police serve`, a webhook server, and its Docker image) is done.
 
 ## Commands
 
