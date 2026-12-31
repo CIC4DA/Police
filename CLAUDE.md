@@ -2,10 +2,14 @@
 
 Police is a self-hosted AI merge-request reviewer written in Go. It reads a unified diff, sends each changed file to an OpenAI-compatible model, and reports findings. The project is also a way to learn Go.
 
-- `cmd/police`: the command line, flags and exit codes.
+- `cmd/police`: the command line (`review` and `serve`), flags and exit codes.
 - `internal/diff`: the unified diff parser.
 - `internal/llm`, `internal/llm/openai`: model request types and the HTTP client.
-- `internal/review`: skipping, chunking, prompts, reading replies, output.
+- `internal/review`: skipping, chunking, prompts, reading replies, output, and the merge request flow (fingerprints, inline comments, the summary note).
+- `internal/config`: `.police.yml`, read from the merge request's target branch.
+- `internal/gitlab`: the GitLab REST client and comment sanitiser; `internal/gitlab/gitlabtest` is an in-memory GitLab for tests.
+- `internal/webhook`: turns GitLab webhook events into review jobs.
+- `internal/queue`: the worker pool: one review per merge request at a time, and a newer push cancels the running one.
 
 Phase 1 (a local CLI) is done. Phase 2 runs Police in GitLab CI against merge requests; its code is done and its gate on a real GitLab is pending. Phase 3 (`police serve`, a webhook server, and its Docker image) is done.
 
