@@ -64,10 +64,13 @@ type Client struct {
 func New(cfg Config) (*Client, error) {
 	u, err := url.Parse(cfg.BaseURL)
 	if err != nil {
-		return nil, fmt.Errorf("openai: base URL: %w", err)
+		// Not wrapped: url.Parse's error quotes the URL, password included.
+		return nil, errors.New("openai: base URL is not a valid URL; want one such as http://localhost:11434/v1")
 	}
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("openai: base URL %q must start with http:// or https:// and name a host", cfg.BaseURL)
+		// No part of the URL is shown: it may hold a password, or an API key
+		// pasted into the wrong setting.
+		return nil, errors.New("openai: base URL must start with http:// or https:// and name a host")
 	}
 	if cfg.Model == "" {
 		// errors.New because there is nothing to format in or wrap here

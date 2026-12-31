@@ -74,6 +74,12 @@ func TestNew(t *testing.T) {
 			baseURL: "https://gpu-box.internal/llm/v1",
 			want:    "https://gpu-box.internal/llm/v1/chat/completions",
 		},
+		{
+			// net/http sends a URL's user and password as basic auth, so they must stay.
+			name:    "credentials",
+			baseURL: "https://police-USER:sk-SEKRIT@models.example/v1",
+			want:    "https://police-USER:sk-SEKRIT@models.example/v1/chat/completions",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -108,18 +114,79 @@ func TestNewHTTPClient(t *testing.T) {
 }
 
 func TestNewErrors(t *testing.T) {
+	const badScheme = "must start with http://"
 	tests := []struct {
-		name string
-		cfg  Config
+		name    string
+		cfg     Config
+		wantErr string // part of the error message
+		user    string // a user name in the base URL, which the error must not show
+		secret  string // a password or key in the base URL, which the error must not show
 	}{
-		{name: "no base URL", cfg: Config{Model: "m"}},
-		{name: "no scheme", cfg: Config{BaseURL: "localhost:11434/v1", Model: "m"}},
-		{name: "no scheme or port", cfg: Config{BaseURL: "localhost/v1", Model: "m"}},
-		{name: "not http", cfg: Config{BaseURL: "ftp://localhost/v1", Model: "m"}},
-		{name: "no host", cfg: Config{BaseURL: "http:///v1", Model: "m"}},
-		{name: "unparsable", cfg: Config{BaseURL: "http://[::1/v1", Model: "m"}},
-		{name: "no model", cfg: Config{BaseURL: "http://localhost:11434/v1"}},
-		{name: "negative timeout", cfg: Config{BaseURL: "http://localhost:11434/v1", Model: "m", Timeout: -time.Second}},
+		{name: "no base URL", cfg: Config{Model: "m"}, wantErr: badScheme},
+		{name: "no scheme", cfg: Config{BaseURL: "localhost:11434/v1", Model: "m"}, wantErr: badScheme},
+		{name: "no scheme or port", cfg: Config{BaseURL: "localhost/v1", Model: "m"}, wantErr: badScheme},
+		{name: "not http", cfg: Config{BaseURL: "ftp://localhost/v1", Model: "m"}, wantErr: badScheme},
+		{name: "no host", cfg: Config{BaseURL: "http:///v1", Model: "m"}, wantErr: badScheme},
+		{name: "unparsable", cfg: Config{BaseURL: "http://[::1/v1", Model: "m"}, wantErr: "not a valid URL"},
+		{name: "no model", cfg: Config{BaseURL: "http://localhost:11434/v1"}, wantErr: "no model"},
+		{
+			name:    "negative timeout",
+			cfg:     Config{BaseURL: "http://localhost:11434/v1", Model: "m", Timeout: -time.Second},
+			wantErr: "negative",
+		},
+
+		// POLICE_MODEL_URL can hold a password or a key, and New's error ends up in CI logs.
+		{
+			name:    "wrong scheme with credentials",
+			cfg:     Config{BaseURL: "htps://police-USER:sk-SEKRIT@models.example/v1", Model: "m"},
+			wantErr: badScheme,
+			user:    "police-USER",
+			secret:  "sk-SEKRIT",
+		},
+		{
+			// url.Parse reads "police-USER" as the scheme, lowercased, and the rest as
+			// opaque, so URL.Redacted would not hide it.
+			name:    "no scheme with credentials",
+			cfg:     Config{BaseURL: "police-USER:sk-SEKRIT@models.example/v1", Model: "m"},
+			wantErr: badScheme,
+			user:    "police-USER",
+			secret:  "sk-SEKRIT",
+		},
+		{
+			// url.Parse quotes the whole URL in its error.
+			name:    "unparsable with credentials",
+			cfg:     Config{BaseURL: "http://police-USER:sk-SEKRIT@[::1/v1", Model: "m"},
+			wantErr: "not a valid URL",
+			user:    "police-USER",
+			secret:  "sk-SEKRIT",
+		},
+		{
+			name:    "API key as the URL",
+			cfg:     Config{BaseURL: "sk-proj-SEKRIT1234567890", Model: "m"},
+			wantErr: badScheme,
+			secret:  "sk-proj-SEKRIT1234567890",
+		},
+		{
+			// A message that names only the host would still show the key.
+			name:    "key as the host with a wrong scheme",
+			cfg:     Config{BaseURL: "htps://sk-proj-SEKRIT1234567890/v1", Model: "m"},
+			wantErr: badScheme,
+			secret:  "sk-proj-SEKRIT1234567890",
+		},
+		{
+			// This parses, with an empty host.
+			name:    "no host with credentials",
+			cfg:     Config{BaseURL: "http://police-USER:sk-SEKRIT@/v1", Model: "m"},
+			wantErr: badScheme,
+			user:    "police-USER",
+			secret:  "sk-SEKRIT",
+		},
+		{
+			name:    "key in the query of an ftp URL",
+			cfg:     Config{BaseURL: "ftp://models.example/v1?key=sk-SEKRIT", Model: "m"},
+			wantErr: badScheme,
+			secret:  "sk-SEKRIT",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,6 +196,24 @@ func TestNewErrors(t *testing.T) {
 			}
 			if c != nil {
 				t.Errorf("New returned a Client as well as the error %v", err)
+			}
+			msg := err.Error()
+			if !strings.HasPrefix(msg, "openai: ") {
+				t.Errorf("error %q does not start with %q", msg, "openai: ")
+			}
+			if !strings.Contains(msg, tt.wantErr) {
+				t.Errorf("error %q does not contain %q", msg, tt.wantErr)
+			}
+			// Any case: url.Parse lowercases the scheme, which may be the user name.
+			for _, hidden := range []string{tt.user, tt.secret} {
+				if hidden != "" && strings.Contains(strings.ToLower(msg), strings.ToLower(hidden)) {
+					t.Errorf("error %q shows %q from the base URL", msg, hidden)
+				}
+			}
+			// A wrapped *url.Error keeps the whole URL in its URL field.
+			var urlErr *url.Error
+			if errors.As(err, &urlErr) {
+				t.Errorf("error wraps a *url.Error, which holds the base URL: %v", err)
 			}
 		})
 	}
